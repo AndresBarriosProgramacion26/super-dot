@@ -149,12 +149,24 @@
 </section>
 <section class="card" id="connector-drafts" aria-labelledby="connector-drafts-heading">
   <h2 id="connector-drafts-heading">Borradores de conectores</h2>
-  <p>Busca por nombre o URL exacta en el catálogo local. La aprobación de Agenda Demo solo registra una decisión simulada.</p>
+  <p>Busca por nombre o URL exacta en el catálogo local. Revisa la evidencia antes de crear el borrador. Cualquier aprobación queda en la simulación local.</p>
   <form id="connector-find" autocomplete="off">
+    <label for="connector-preset">Fuente del catálogo</label>
+    <select id="connector-preset">
+      <option value="">Escribir una referencia</option>
+      <option>Agenda Demo</option>
+      <option>GitHub público</option>
+    </select>
     <label for="connector-reference">Nombre o URL de documentación</label>
     <input id="connector-reference" maxlength="240" placeholder="Agenda Demo" required>
-    <button type="submit">Buscar y crear borrador</button>
+    <button type="submit">Ver evidencia local</button>
   </form>
+  <div id="connector-preview" hidden>
+    <h3 id="connector-preview-title" tabindex="-1"></h3>
+    <p id="connector-preview-source"></p>
+    <ul id="connector-preview-operations"></ul>
+    <button id="connector-create" type="button">Guardar borrador sin aprobar</button>
+  </div>
   <details>
     <summary>Documentación ficticia de Agenda Demo, versión 1</summary>
     <p>Fuente registrada: <code>https://docs.agenda-demo.example/v1/conector</code>. Dominio propuesto: <code>api.agenda-demo.example</code>. Ambos son ejemplos.</p>
@@ -171,6 +183,7 @@
     <h3 id="connector-review-title" tabindex="-1"></h3>
     <p id="connector-state"></p>
     <p id="connector-source"></p>
+    <ul id="connector-review-evidence"></ul>
     <fieldset id="connector-activities"></fieldset>
     <button id="connector-save" type="button">Guardar actividades</button>
     <button id="connector-approve" type="button">Confirmar actividades simuladas</button>

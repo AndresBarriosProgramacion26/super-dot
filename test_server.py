@@ -782,6 +782,44 @@ class AppTests(unittest.TestCase):
             self.assertEqual(len(calls), 6)
             self.assertFalse(self.state.exists())
 
+    def test_github_study_uses_exact_evidence_and_cannot_borrow_demo_scope(self):
+        root = "/api/connector-drafts"
+        headers = {"Origin": f"http://127.0.0.1:{self.app.server_port}"}
+        metadata = "https://docs.github.com/en/rest/repos/repos#get-a-repository"
+        readme = "https://docs.github.com/en/rest/repos/contents#get-a-repository-readme"
+
+        def send(action, data):
+            return self.api(root + "/" + action, data, headers)
+
+        with patch("server.build_opener", side_effect=AssertionError("unexpected network")):
+            for reference in (metadata + "-extra", readme.replace("docs.github.com", "docs.github.com.invalid"),
+                              readme.replace("https:", "http:"), "GitHub Enterprise", "https://docs.github.com/"):
+                for action in ("preview", "create"):
+                    self.assertEqual(send(action, {"reference": reference}), (200, {"verification": "unverified"}))
+            self.assertEqual(send("preview", {"reference": "GitHub público"})[0], 200)
+            manifest = send("preview", {"reference": metadata})[1]["manifest"]
+            self.assertEqual(send("preview", {"reference": readme})[1]["manifest"], manifest)
+            self.assertEqual(manifest["verification"], "official_docs_reviewed")
+            self.assertEqual(manifest["source"]["version"], 1)
+            self.assertEqual([row["evidence"] for row in manifest["operations"]], [metadata, readme])
+            self.assertTrue(all(row["endpoint"].startswith("GET ") for row in manifest["operations"]))
+            self.assertFalse(self.state.exists())
+
+            draft = send("create", {"reference": readme})[1]["draft"]
+            self.assertEqual(draft["manifest"], manifest)
+            self.assertEqual(draft["status"], "draft")
+            body = {"id": draft["id"], "revision": draft["revision"]}
+            for scope in (["list_events"], ["write_repo"], ["public_readme"]):
+                self.assertEqual(send("approve", {**body, "scope": scope})[0], 400)
+            self.assertEqual(send("edit", {**body, "scope": ["list_events"]})[0], 400)
+            approved = send("approve", {**body, "scope": draft["scope"]})[1]["draft"]
+            self.assertEqual(approved["status"], "approved_demo")
+            revised = send("edit", {"id": draft["id"], "revision": approved["revision"],
+                                    "scope": ["public_metadata", "public_readme"]})[1]["draft"]
+            self.assertEqual(revised["status"], "draft")
+            self.assertEqual(send("approve", {**body, "scope": draft["scope"]})[0], 409)
+            self.assertEqual(self.api(root)[1], {"drafts": [revised]})
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

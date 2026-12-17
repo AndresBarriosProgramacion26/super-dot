@@ -224,7 +224,7 @@ def read_discord_channel(channel_id, token):
 
 CONNECTOR_DRAFT_ROOT = "/api/connector-drafts"
 CONNECTOR_DRAFT_ROUTES = {CONNECTOR_DRAFT_ROOT + "/" + action
-                          for action in ("create", "edit", "approve", "revoke")}
+                          for action in ("preview", "create", "edit", "approve", "revoke")}
 CONNECTOR_DEMO = {
     "provider": "Agenda Demo",
     "verification": "fixture_local",
@@ -238,8 +238,35 @@ CONNECTOR_DEMO = {
 }
 
 
-def connector_scope(value):
-    valid = [operation["id"] for operation in CONNECTOR_DEMO["operations"]]
+GITHUB_PUBLIC_STUDY = {
+    "provider": "GitHub público",
+    "verification": "official_docs_reviewed",
+    "source": {"title": "Ficha de GitHub Docs", "version": 1, "reviewed_on": "2026-12-17"},
+    "domains": ["api.github.com"],
+    "operations": [
+        {"id": "public_metadata", "label": "Leer metadatos de un repositorio público",
+         "permission": "Lectura pública sin credenciales", "endpoint": "GET /repos/{owner}/{repo}",
+         "evidence": "https://docs.github.com/en/rest/repos/repos#get-a-repository"},
+        {"id": "public_readme", "label": "Leer el README de un repositorio público",
+         "permission": "Lectura pública sin credenciales", "endpoint": "GET /repos/{owner}/{repo}/readme",
+         "evidence": "https://docs.github.com/en/rest/repos/contents#get-a-repository-readme"},
+    ],
+}
+CONNECTOR_STUDY_INDEX = (CONNECTOR_DEMO, GITHUB_PUBLIC_STUDY)
+
+
+def find_connector_study(reference):
+    reference = reference.strip()
+    for manifest in CONNECTOR_STUDY_INDEX:
+        urls = [operation.get("evidence") for operation in manifest["operations"]]
+        urls.append(manifest["source"].get("url"))
+        if reference.casefold() == manifest["provider"].casefold() or reference in urls:
+            return manifest
+    return None
+
+
+def connector_scope(value, manifest):
+    valid = [operation["id"] for operation in manifest["operations"]]
     if (not isinstance(value, list) or len(value) > len(valid)
             or any(not isinstance(item, str) or item not in valid for item in value)
             or len(set(value)) != len(value)):
@@ -1049,14 +1076,15 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             return [updated if guide is current else guide for guide in guides]
 
         def connector_draft_action(self, action, request):
-            if action == "create":
+            if action in {"preview", "create"}:
                 reference = request.get("reference")
                 if set(request) != {"reference"} or not isinstance(reference, str) or not 0 < len(reference) <= 240:
                     raise ValueError("Indica un nombre o una URL del catálogo local.")
-                reference = reference.strip()
-                if (reference.casefold() != CONNECTOR_DEMO["provider"].casefold()
-                        and reference != CONNECTOR_DEMO["source"]["url"]):
+                manifest = find_connector_study(reference)
+                if manifest is None:
                     return self.output({"verification": "unverified"})
+                if action == "preview":
+                    return self.output({"manifest": manifest})
 
             with lock:
                 data = load()
@@ -1065,7 +1093,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     if len(drafts) >= 20:
                         raise ValueError("Se alcanzó el máximo de 20 borradores locales.")
                     draft = {"id": uuid.uuid4().hex, "schema_version": 1, "revision": 1,
-                             "status": "draft", "scope": ["list_events"], "manifest": CONNECTOR_DEMO}
+                             "status": "draft", "scope": [manifest["operations"][0]["id"]], "manifest": manifest}
                     drafts.append(draft)
                 else:
                     keys = {"id", "revision"} | ({"scope"} if action in {"edit", "approve"} else set())
@@ -1075,11 +1103,11 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     if draft is None or request["revision"] != draft["revision"]:
                         return self.output({"error": "El borrador cambió. Vuelve a consultarlo antes de decidir."}, 409)
                     if action == "edit":
-                        draft.update(scope=connector_scope(request["scope"]), status="draft")
+                        draft.update(scope=connector_scope(request["scope"], draft["manifest"]), status="draft")
                     elif action == "approve":
-                        scope = connector_scope(request["scope"])
+                        scope = connector_scope(request["scope"], draft["manifest"])
                         if (draft["status"] != "draft" or not scope or scope != draft["scope"]
-                                or draft["manifest"] != CONNECTOR_DEMO):
+                                or draft["manifest"] not in CONNECTOR_STUDY_INDEX):
                             raise ValueError("Guarda el alcance exacto y revísalo antes de confirmar.")
                         draft["status"] = "approved_demo"
                     else:

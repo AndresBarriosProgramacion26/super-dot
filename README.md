@@ -168,3 +168,13 @@ por ejemplo al buscar `jardín`.
 La consulta admite de 2 a 100 caracteres. Cada respuesta se acota a 64 KiB,
 con un timeout de 5 segundos de socket y sin seguir redirecciones.
 [Referencia oficial de MediaWiki Search pages](https://www.mediawiki.org/wiki/API:REST_API/Reference#Search_pages).
+
+El catálogo también incluye **GitHub público**, una ficha estática v1 revisada
+el 17 de diciembre de 2026. Contiene los métodos y la evidencia oficial para
+[leer metadatos públicos](https://docs.github.com/en/rest/repos/repos#get-a-repository)
+y [leer un README público](https://docs.github.com/en/rest/repos/contents#get-a-repository-readme).
+Elige el nombre de la ficha o pega uno de esos enlaces exactos para ver la
+evidencia y guardar un borrador. La ficha describe lectura pública sin
+credenciales. El estudio no verifica disponibilidad en vivo y requiere
+revisar la documentación antes de cualquier implementación futura.
+La aprobación local solo registra el alcance simulado.
