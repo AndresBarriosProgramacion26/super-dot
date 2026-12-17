@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -46,8 +47,38 @@ def check_export(page, state_path):
         print(f"Export JSON: exact payload and keyboard download at {width}px")
 
 
+def check_reminders(page, state_path, now):
+    for number, width in enumerate((390, 1280), start=1):
+        page.set_viewport_size({"width": width, "height": 844})
+        title = page.get_by_label("Qué quieres recordar")
+        when = page.get_by_label("Fecha y hora local")
+        note = f"<b>Recordar {width}</b>"
+        title.fill(note)
+        when.fill(f"2030-01-01T07:0{number}")
+        page.get_by_role("button", name="Programar recordatorio").press("Enter")
+        expect(page.locator("#reminder-status")).to_have_text("Recordatorio programado.")
+        row = page.locator("#reminder-list li").filter(has_text=note)
+        expect(row).to_contain_text("Programado")
+        expect(row.locator("b")).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        if number == 1:
+            cancel = page.get_by_role("button", name="Cancelar recordatorio " + note)
+            cancel.press("Enter")
+            expect(row).to_contain_text("Cancelado")
+            expect(page.locator("#reminder-add")).to_be_focused()
+        else:
+            now[0] = datetime(2030, 1, 1, 12, 3, tzinfo=timezone.utc)
+            expect(row).to_contain_text("Entregado", timeout=8500)
+            page.reload()
+            expect(row).to_contain_text("Entregado")
+    stored = json.loads(state_path.read_bytes())["reminders"]
+    assert sorted(row["status"] for row in stored) == ["cancelled", "delivered"]
+    assert {row["due"] for row in stored} == {"2030-01-01T12:01:00Z", "2030-01-01T12:02:00Z"}
+
+
 def main():
-    with TemporaryDirectory() as tmp, create_server(0, Path(tmp) / "state.json", {}) as server:
+    now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
+    with TemporaryDirectory() as tmp, create_server(0, Path(tmp) / "state.json", {}, clock=lambda: now[0]) as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         url = f"http://127.0.0.1:{server.server_port}"
@@ -153,6 +184,7 @@ def main():
                 page.reload()
                 expect(page.get_by_role("checkbox", name="Título corregido")).not_to_be_checked()
                 expect(page.locator("#task-list time")).to_have_attribute("datetime", original_due)
+                check_reminders(page, Path(tmp) / "state.json", now)
                 check_export(page, Path(tmp) / "state.json")
                 assert not errors and not remote, (errors, remote)
                 browser.close()
