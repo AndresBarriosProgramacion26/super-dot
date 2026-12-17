@@ -356,6 +356,56 @@ def check_public_readme(browser, url, watch_page):
             print(f"Public README: offline example, keyboard, literal fixture and source at {width}px")
 
 
+def check_public_search(browser, url, watch_page):
+    from unittest.mock import patch
+
+    def mediawiki(host, query):
+        if query == "fallo":
+            raise RuntimeError("La fuente no pudo responder a la búsqueda.")
+        return [{"title": "<b>Resultado ficticio</b>", "excerpt": "<img src='https://example.invalid'>",
+                 "url": host + "/?curid=42"}]
+
+    with patch("server.mediawiki_search", side_effect=mediawiki) as lookup:
+        for width in (390, 1280):
+            page = browser.new_page(viewport={"width": width, "height": 844})
+            watch_page(page)
+            before = lookup.call_count
+            page.goto(url)
+            source = page.get_by_label("Fuente de búsqueda")
+            query = page.get_by_label("Consulta pública")
+            status = page.locator("#public-search-status")
+            results = page.locator("#public-search-results")
+            expect(source).to_have_value("demo")
+            query.fill("jardín")
+            query.press("Enter")
+            expect(results).to_contain_text("Jardín de las nubes")
+            expect(results.locator("a")).to_have_count(0)
+            query.fill("sin coincidencias")
+            query.press("Enter")
+            expect(status).to_have_text("Demo local · No se encontraron resultados.")
+            assert lookup.call_count == before
+            source.focus()
+            source.press("ArrowDown")
+            expect(source).to_have_value("wikipedia")
+            query.fill("fallo")
+            query.press("Enter")
+            expect(status).to_contain_text("Wikipedia en español · La fuente no pudo responder")
+            source.focus()
+            source.press("ArrowDown")
+            expect(source).to_have_value("wikivoyage")
+            query.fill("viaje")
+            query.press("Enter")
+            link = results.get_by_role("link", name="<b>Resultado ficticio</b>")
+            expect(link).to_have_attribute("href", "https://es.wikivoyage.org/?curid=42")
+            expect(results.locator("img, b")).to_have_count(0)
+            expect(results.locator("p")).to_have_text("<img src='https://example.invalid'>")
+            assert lookup.call_args_list[-2].args == ("https://es.wikipedia.org", "fallo")
+            assert lookup.call_args_list[-1].args == ("https://es.wikivoyage.org", "viaje")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.close()
+            print(f"Public search: keyboard, Demo offline, isolated error and literal result at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -550,6 +600,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_public_search(browser, url, watch_page)
                 check_public_readme(browser, url, watch_page)
                 check_connector_drafts(browser, url, watch_page)
                 check_tool_catalog(browser, url, watch_page)
