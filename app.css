@@ -74,3 +74,7 @@
 #browser-demo-form{display:grid;gap:8px;margin-bottom:8px}
 #browser-demo-tabs{padding-inline-start:24px}
 #browser-demo-tabs li{margin-block:8px}
+
+#editor{max-height:90vh;overflow:auto}
+#edit-conflict{overflow-wrap:anywhere}
+#edit-conflict h3,#edit-comparison p{margin-block:8px}

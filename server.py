@@ -990,6 +990,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                         if task is None:
                             raise ValueError("No se encontró el pendiente.")
                         if route == "/api/tasks/edit":
+                            original = inp.get("original")
+                            if (not isinstance(original, dict) or set(original) != {"title", "due"}
+                                    or not all(isinstance(value, str) for value in original.values())):
+                                raise ValueError("Falta la versión original del título y la fecha.")
+                            if original != {"title": task["title"], "due": task.get("due", "")}:
+                                return self.output({"error": "El título o la fecha cambiaron en otra pestaña. Consulta la versión guardada."}, 409)
                             task.update(title=title.strip(), due=due)
                         else:
                             task["done"] = not task["done"]
