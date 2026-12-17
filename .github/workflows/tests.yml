@@ -25,5 +25,5 @@ jobs:
         # Use the runner's system Chrome so Ubuntu's sandbox profile applies.
         env:
           CHROMIUM_PATH: /opt/google/chrome/chrome
-                  DEBUG: pw:browser
-run: python tests/smoke_browser_demo.py
+          DEBUG: pw:browser
+        run: python tests/smoke_browser_demo.py
