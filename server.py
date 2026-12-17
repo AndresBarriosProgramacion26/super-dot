@@ -1,6 +1,7 @@
 """Super Dot: asistente personal local sin dependencias externas."""
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import re
@@ -220,6 +221,126 @@ def read_discord_channel(channel_id, token):
     raise RuntimeError("Discord devolvió datos inesperados para un canal de servidor.")
 
 
+GITHUB_DEVICE_ROUTES = {"/api/github-account/" + action for action in ("start", "poll", "disconnect")}
+GITHUB_DEVICE_URL = "https://github.com/login/device/code"
+GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
+GITHUB_IDENTITY_URL = "https://api.github.com/user"
+GITHUB_ACTIVATION_URL = "https://github.com/login/device"
+
+
+def github_account_request(url, form=None, token=None):
+    headers = {"Accept": "application/json", "User-Agent": "SuperDot-local"}
+    if token is not None:
+        headers.update(Authorization="Bearer " + token, Accept="application/vnd.github+json")
+    body = urlencode(form).encode("ascii") if form is not None else None
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(Request(url, body, headers), timeout=5) as reply:
+            raw = reply.read(65537)
+        if len(raw) > 65536:
+            raise ValueError()
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError()
+        return data
+    except HTTPError as error:
+        error.close()
+    except (OSError, ValueError, HTTPException, RecursionError):
+        pass
+    raise ValueError("GitHub no pudo completar la solicitud.")
+
+
+def github_secret(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,512}", value)
+
+
+class GitHubAccount:
+    """One volatile local session, shared by this server's loopback tabs."""
+    def __init__(self, client_id, now):
+        self.client_id = client_id if re.fullmatch(r"[A-Za-z0-9]{10,80}", client_id) else ""
+        self.now = now
+        self.lock = threading.Lock()
+        self.next_start = 0
+        self.session = {"status": "disconnected"}
+
+    def _snapshot(self):
+        session = self.session
+        if "expires" in session and self.now() >= session["expires"]:
+            self.session = session = {"status": "expired"}
+        result = {"enabled": bool(self.client_id), "status": session["status"]}
+        if "expires" in session:
+            result["expires_in"] = max(1, math.ceil(session["expires"] - self.now()))
+        if session["status"] == "pending":
+            result.update(user_code=session["user_code"], activation_url=GITHUB_ACTIVATION_URL,
+                          retry_in=max(0, math.ceil(session["poll_at"] - self.now())))
+        for key in ("login", "message"):
+            if key in session:
+                result[key] = session[key]
+        return result
+
+    def status(self):
+        with self.lock:
+            return self._snapshot()
+
+    def action(self, action):
+        with self.lock:
+            status = self._snapshot()["status"]
+            try:
+                if action == "disconnect":
+                    self.session = {"status": "disconnected"}
+                elif action == "start" and self.client_id and status not in {"pending", "connected"}:
+                    if self.now() < self.next_start:
+                        return {**self._snapshot(), "message": "Espera unos segundos antes de iniciar otra conexión."}
+                    self.next_start = self.now() + 5
+                    self._start()
+                elif action == "poll" and status == "pending" and self.now() >= self.session["poll_at"]:
+                    self._poll()
+            except ValueError:
+                self.session = {"status": "error", "message": "No se pudo completar la autorización en GitHub."}
+            return self._snapshot()
+
+    def _start(self):
+        data = github_account_request(GITHUB_DEVICE_URL, {"client_id": self.client_id})
+        device_code, user_code = data.get("device_code"), data.get("user_code")
+        interval, lifetime = data.get("interval"), data.get("expires_in")
+        if (not github_secret(device_code) or not isinstance(user_code, str)
+                or not re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", user_code)
+                or user_code == device_code or type(interval) is not int or not 1 <= interval <= 900
+                or type(lifetime) is not int or not 1 <= lifetime <= 1800):
+            raise ValueError()
+        now = self.now()
+        self.session = {"status": "pending", "device_code": device_code, "user_code": user_code,
+                        "interval": interval, "poll_at": now + interval, "expires": now + lifetime}
+
+    def _poll(self):
+        session = self.session
+        data = github_account_request(GITHUB_TOKEN_URL, {
+            "client_id": self.client_id, "device_code": session["device_code"],
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        })
+        if self.now() >= session["expires"] or data.get("error") == "expired_token":
+            self.session = {"status": "expired"}
+            return
+        error = data.get("error")
+        if error in ("authorization_pending", "slow_down"):
+            if error == "slow_down":
+                interval = data.get("interval")
+                session["interval"] = max(session["interval"] + 5, interval if type(interval) is int else 0)
+            session["poll_at"] = self.now() + min(session["interval"], 1801)
+            return
+        token, lifetime = data.get("access_token"), data.get("expires_in", 28800)
+        if (error is not None or not github_secret(token) or data.get("token_type") != "bearer"
+                or type(lifetime) is not int or lifetime <= 0):
+            raise ValueError()
+        expires = self.now() + min(lifetime, 28800)
+        identity = github_account_request(GITHUB_IDENTITY_URL, token=token)
+        login = identity.get("login")
+        if (not isinstance(login, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", login)
+                or token in login or session["device_code"] in login
+                or (github_secret(data.get("refresh_token")) and data["refresh_token"] in login)):
+            raise ValueError()
+        self.session = {"status": "connected", "login": login, "token": token, "expires": expires}
+
+
 GITHUB_TOOL = "github.repo.inspect.v1"
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
 
@@ -295,7 +416,7 @@ def simulate_write(proposal):
     return {"id": uuid.uuid4().hex, "status": "simulated", "proposal": proposal}
 
 
-def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None, github_inspector=None):
+def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None, github_inspector=None, account_clock=None):
     github_inspector = github_inspector or inspect_github
     clock = clock or (lambda: datetime.now(timezone.utc))
     env = os.environ if env is None else env
@@ -305,6 +426,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                            and all(valid_discord_id(value) and discord_token not in value for value in discord_ids))
     youtube_key = env.get("SUPERDOT_YOUTUBE_API_KEY", "").strip()
     youtube_enabled = bool(re.fullmatch(r"[A-Za-z0-9_-]{20,128}", youtube_key))
+    github_account = GitHubAccount(env.get("SUPERDOT_GITHUB_APP_CLIENT_ID", "").strip(),
+                                   account_clock or time.monotonic)
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
     public = Path(public or Path(__file__).parent)
     lock = threading.Lock()
@@ -400,6 +523,11 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             path = urlsplit(self.path).path
+            if path == "/api/github-account":
+                if (self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
+                        or self.headers.get("Origin") not in {None, "http://" + self.headers["Host"]}):
+                    return self.output({"error": "Abre Super Dot desde el servidor local."}, 403)
+                return self.output(github_account.status())
             if path == "/api/reminders":
                 try:
                     with lock:
@@ -441,7 +569,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE}:
+            if route in GITHUB_DEVICE_ROUTES and (
+                self.headers.get("Origin") != "http://" + self.headers["Host"]
+                or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
+            ):
+                return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -457,6 +590,10 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in GITHUB_DEVICE_ROUTES:
+                    if inp:
+                        raise ValueError("La acción no acepta datos adicionales.")
+                    return self.output(github_account.action(route.rsplit("/", 1)[-1]))
                 if route == DISCORD_ROUTE:
                     channel_id, mode = inp.get("id"), inp.get("mode")
                     if set(inp) != {"id", "mode"} or not valid_discord_id(channel_id) or mode not in ("demo", "live"):

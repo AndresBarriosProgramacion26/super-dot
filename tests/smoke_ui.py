@@ -240,6 +240,49 @@ def check_discord_demo(browser, url, watch_page):
         print(f"Discord demo: keyboard lookup and no remote traffic at {width}px")
 
 
+def check_catalog_failure(browser, url, watch_page):
+    page = browser.new_page()
+    watch_page(page)
+    page.route(url + "/api/config", lambda route: route.abort())
+    page.route(url + "/api/github-account", lambda route: route.abort())
+    page.goto(url)
+    expect(page.locator("#github-account-start")).to_be_disabled()
+    expect(page.locator("#catalog-items")).not_to_contain_text("Listo", timeout=1500)
+    page.unroute(url + "/api/github-account")
+    page.route(url + "/api/github-account", lambda route: route.fulfill(json={
+        "enabled": True, "status": "pending", "user_code": "WDJB-MJHT",
+        "retry_in": 5, "expires_in": 1,
+    }), times=1)
+    page.reload()
+    expect(page.locator("#github-account-code")).to_have_text("WDJB-MJHT")
+    expect(page.locator("#github-account-device")).to_be_hidden(timeout=2500)
+    expect(page.locator("#github-account-code")).to_be_empty()
+    page.close()
+
+
+def check_tool_catalog(browser, url, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        posts = []
+        page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+        page.goto(url)
+        expect(page.locator("#github-account-status")).to_contain_text("Requiere configurar")
+        expect(page.get_by_role("button", name="Iniciar autorización")).to_be_disabled()
+        filter_control = page.get_by_label("Filtrar por estado")
+        filter_control.focus()
+        filter_control.press("End")
+        expect(page.get_by_role("link", name="GitHub público")).to_be_hidden()
+        expect(page.get_by_role("link", name="YouTube")).to_be_visible()
+        filter_control.press("Home")
+        page.get_by_role("link", name="GitHub público").press("Enter")
+        expect(page.get_by_label("Repositorio público", exact=True)).to_be_focused()
+        assert not posts
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.close()
+        print(f"Tools catalog: keyboard filter, local status and no writes at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -287,14 +330,19 @@ def check_tools(browser, url, calls, watch_page):
         save.press("Enter")
         expect(dialog).to_be_hidden()
         page.reload()
-        page.get_by_role("button", name=f"Revisar y editar guía de {changed}").press("Enter")
+        edited_button = page.get_by_role("button", name=f"Revisar y editar guía de {changed}")
+        edited_button.press("Enter")
         expect(title).to_have_value("<b>Guía editada</b>")
         expect(dialog.get_by_label("Revisar las estrellas")).not_to_be_checked()
         title.press("Escape")
         expect(dialog).to_be_hidden()
+        # Wait for the asynchronous dialog close handler to restore focus
+        # before pressing a different button. Otherwise it can steal Enter.
+        expect(edited_button).to_be_focused()
         assert calls[count:] == [changed]
         expect(page.locator("#guide-list b")).to_have_count(0)
         page.get_by_role("button", name=f"Quitar guía de {changed}").press("Enter")
+        expect(page.locator("#guide-status")).to_have_text("Guía retirada.")
         expect(page.locator("#guide-list li")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.close()
@@ -429,6 +477,8 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_tool_catalog(browser, url, watch_page)
+                check_catalog_failure(browser, url, watch_page)
                 check_youtube_demo(browser, url, watch_page)
                 check_discord_demo(browser, url, watch_page)
                 check_demo_write(browser, url, watch_page)
