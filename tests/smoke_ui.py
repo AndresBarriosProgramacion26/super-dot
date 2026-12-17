@@ -127,6 +127,74 @@ def check_restore(browser, url, state_path, watch_page):
         page.close()
 
 
+def check_demo_write(browser, url, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        paths = []
+        page.on("request", lambda request: paths.append(request.url) if request.method == "POST" else None)
+        page.goto(url)
+        destination = page.get_by_label("Destino ficticio")
+        content = page.get_by_label("Texto de la nota")
+        preview = page.get_by_role("button", name="Ver vista previa")
+        confirm = page.get_by_role("button", name="Confirmar simulación")
+        details = page.locator("#demo-details dd")
+        status = page.locator("#demo-write-status")
+        expect(confirm).to_be_hidden()
+        assert not paths
+        for action in ("Cancelar simulación", "Editar nota"):
+            destination.fill("Buzón A")
+            content.fill("Nota ficticia\nSegunda línea")
+            preview.press("Enter")
+            expect(details).to_have_text(["Buzón ficticio", "Buzón A", "Enviar nota simulada",
+                                          "Nota ficticia Segunda línea"])
+            expect(page.locator("#demo-review-heading")).to_be_focused()
+            expect(destination).to_be_disabled()
+            page.get_by_role("button", name=action).press("Enter")
+            expect(confirm).to_be_hidden()
+            expect(destination).to_be_focused()
+        assert not any(path.endswith("/confirm") for path in paths)
+        expect(content).to_have_value("Nota ficticia\nSegunda línea")
+        destination.fill("Buzón B")
+        preview.press("Enter")
+        expect(details.nth(1)).to_have_text("Buzón B")
+        confirm.press("Enter")
+        expect(status).to_contain_text("Recibo simulado")
+        expect(status).to_contain_text("No se envió nada.")
+        expect(confirm).to_be_hidden()
+        expect(details.nth(1)).to_have_text("Buzón B")
+        assert sum(path.endswith("/confirm") for path in paths) == 1
+
+        destination.fill("Buzón borrador")
+        content.fill("Mantener mi borrador")
+        preview.press("Enter")
+        expect(details.nth(1)).to_have_text("Buzón borrador")
+        other = browser.new_page()
+        watch_page(other)
+        other.goto(url)
+        other.get_by_label("Destino ficticio").fill("Segundo buzón")
+        other.get_by_label("Texto de la nota").fill("Otra vista previa")
+        other.get_by_role("button", name="Ver vista previa").press("Enter")
+        expect(other.locator("#demo-details dd").nth(1)).to_have_text("Segundo buzón")
+        confirm.press("Enter")
+        expect(status).to_contain_text("Genera otra")
+        expect(confirm).to_be_hidden()
+        expect(destination).to_be_focused()
+        expect(destination).to_have_value("Buzón borrador")
+        expect(content).to_have_value("Mantener mi borrador")
+        preview.press("Enter")
+        expect(details.nth(1)).to_have_text("Buzón borrador")
+        expect(confirm).to_be_visible()
+        expect(status).to_have_text("")
+        page.get_by_role("button", name="Cancelar simulación").press("Enter")
+        expect(confirm).to_be_hidden()
+        other.close()
+        assert all(path.startswith(url + "/api/demo-write/") for path in paths)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        page.close()
+        print(f"Demo write: cancel, edit and one simulated receipt at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -287,6 +355,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_demo_write(browser, url, watch_page)
                 assert tool_calls == ["Example/Repo-390", "Example/Repo-1280"]
                 assert not errors and not remote, (errors, remote)
                 browser.close()
