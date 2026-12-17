@@ -469,6 +469,47 @@ def validate_repository(value):
     return value
 
 
+PUBLIC_README_ROUTE = "/api/tools/github-readme"
+PUBLIC_README_BASE = "https://api.github.com/repos/"
+README_MAX_BYTES = 65536
+README_PREVIEW_CHARS = 8000
+
+
+def read_public_readme(reference):
+    if not isinstance(reference, str) or len(reference) > 160:
+        raise ValueError("Indica propietario/repositorio o su URL HTTPS de GitHub.")
+    repository = validate_repository(reference.strip().removeprefix("https://github.com/"))
+    request = Request(PUBLIC_README_BASE + repository + "/readme", headers={
+        "Accept": "application/vnd.github.raw+json",
+        "X-GitHub-Api-Version": "2026-03-10",
+        "User-Agent": "SuperDot-local",
+    }, method="GET")
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(request, timeout=5) as response:
+            if response.status != 200 or response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise ValueError()
+            declared = response.headers.get("Content-Length")
+            if declared is not None and int(declared) > README_MAX_BYTES:
+                raise RuntimeError("El README supera el límite de 64 KiB.")
+            raw = response.read(README_MAX_BYTES + 1)
+        if len(raw) > README_MAX_BYTES:
+            raise RuntimeError("El README supera el límite de 64 KiB.")
+        content = raw.decode("utf-8")
+        if "\x00" in content:
+            raise ValueError()
+    except HTTPError as exc:
+        with exc:
+            if exc.code == 404:
+                raise RuntimeError("GitHub no encontró un README público para ese repositorio.") from None
+            if exc.code in (403, 429):
+                raise RuntimeError("GitHub rechazó o limitó la consulta pública.") from None
+            raise RuntimeError("GitHub no pudo entregar el README público.") from None
+    except (OSError, HTTPException, ValueError):
+        raise RuntimeError("No se pudo leer el README público como texto UTF-8.") from None
+    return {"source": "https://github.com/" + repository + "#readme",
+            "text": content[:README_PREVIEW_CHARS], "truncated": len(content) > README_PREVIEW_CHARS}
+
+
 def inspect_github(repository):
     repository = validate_repository(repository)
     request = Request("https://api.github.com/repos/" + repository, headers={
@@ -674,12 +715,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES) and (
+            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | {PUBLIC_README_ROUTE}) and (
                 self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -695,6 +736,10 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route == PUBLIC_README_ROUTE:
+                    if set(inp) != {"repository"}:
+                        raise ValueError("Indica solo el repositorio público.")
+                    return self.output(read_public_readme(inp["repository"]))
                 if route in CONNECTOR_DRAFT_ROUTES:
                     return self.connector_draft_action(route.rsplit("/", 1)[-1], inp)
                 if route in GITHUB_READ_ROUTES:

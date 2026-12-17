@@ -783,3 +783,33 @@ for(const [button,action] of [[draftSave,'edit'],[draftApprove,'approve'],[draft
   };
 }
 runDraftAction();
+
+const publicReadmeForm=$('public-readme-form'), publicReadmeInput=$('public-readme-repository');
+const publicReadmeResult=$('public-readme-result'), publicReadmeStatus='public-readme-status';
+let publicReadmeRevision=0;
+publicReadmeInput.oninput=()=>{
+  publicReadmeRevision++;
+  publicReadmeResult.hidden=true;
+  inform(publicReadmeStatus,'');
+};
+publicReadmeForm.onsubmit=async event=>{
+  event.preventDefault();
+  const submit=$('public-readme-submit');
+  if(submit.disabled)return;
+  const revision=++publicReadmeRevision;
+  submit.disabled=true;
+  publicReadmeResult.hidden=true;
+  inform(publicReadmeStatus,'Consultando el README público…');
+  try{
+    const result=await call('/api/tools/github-readme',{repository:publicReadmeInput.value});
+    if(revision!==publicReadmeRevision)return;
+    $('public-readme-source').href=result.source;
+    $('public-readme-text').textContent=result.text;
+    publicReadmeResult.hidden=false;
+    inform(publicReadmeStatus,result.truncated?'Vista parcial: primeros 8.000 caracteres.':'README público disponible.');
+  }catch(error){
+    if(revision===publicReadmeRevision)inform(publicReadmeStatus,error.message,true);
+  }finally{
+    submit.disabled=false;
+  }
+};

@@ -82,6 +82,30 @@
   <p id="guide-status" class="status" role="status"></p>
   <ul id="guide-list"></ul>
 </section>
+<section class="card" id="public-readme" aria-labelledby="public-readme-heading">
+  <h2 id="public-readme-heading">Leer un README público de GitHub</h2>
+  <p id="public-readme-help">La consulta envía el nombre del repositorio a GitHub sin usar una cuenta. Super Dot muestra el documento como texto y no lo ejecuta ni lo envía a la IA. Revisa la licencia de la fuente antes de reutilizar contenido.</p>
+  <form id="public-readme-form" aria-describedby="public-readme-help" autocomplete="off">
+    <label for="public-readme-repository">Repositorio del README</label>
+    <input id="public-readme-repository" placeholder="propietario/repositorio" maxlength="160" required>
+    <button id="public-readme-submit" type="submit">Consultar README público</button>
+  </form>
+  <p id="public-readme-status" class="status" role="status"></p>
+  <div id="public-readme-result" hidden>
+    <a id="public-readme-source">Abrir README en GitHub</a>
+    <pre id="public-readme-text" tabindex="0" aria-label="Texto del README"></pre>
+  </div>
+  <details id="pulso-qa-example">
+    <summary>Ejemplo local de Pulso QA</summary>
+    <p>Guía resumida a partir del README oficial. El ejemplo se puede abrir sin conexión.</p>
+    <ol>
+      <li>Carga el informe de ejemplo para ver los resultados JUnit sin usar datos reales.</li>
+      <li>Filtra los resultados por estado y abre el detalle de un fallo para revisar el diagnóstico.</li>
+      <li>Ordena por mayor duración para identificar qué pruebas tardaron más.</li>
+    </ol>
+    <a href="https://github.com/AndresBarriosProgramacion26/pulso-qa#readme">Fuente pública de Pulso QA</a>
+  </details>
+</section>
 <section class="card" id="youtube" aria-labelledby="youtube-heading">
   <h2 id="youtube-heading">Consultar un canal público de YouTube</h2>
   <p id="youtube-help">Prueba @superdot-demo con datos ficticios. La consulta real requiere una clave configurada en el servidor y envía el @usuario a YouTube al pulsar Consultar.</p>
