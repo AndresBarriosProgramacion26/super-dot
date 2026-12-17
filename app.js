@@ -245,7 +245,7 @@ function renderGuides(guides){
   list.replaceChildren();
   for(const guide of guides){
     const row=document.createElement('li'), title=document.createElement('strong'), controls=document.createElement('div');
-    title.textContent=guide.repository;
+    title.textContent=guide.title===guide.repository?guide.title:guide.title+' · '+guide.repository;
     const reuse=document.createElement('button');
     reuse.type='button';reuse.textContent='Reutilizar';
     reuse.setAttribute('aria-label','Reutilizar guía de '+guide.repository);
@@ -258,7 +258,11 @@ function renderGuides(guides){
     remove.type='button';remove.textContent='Quitar guía';
     remove.setAttribute('aria-label','Quitar guía de '+guide.repository);
     remove.onclick=()=>saveGuide('/api/tool-guides/remove',{id:guide.id},'Guía retirada.');
-    controls.append(reuse,remove);row.append(title,controls);list.append(row);
+    const edit=document.createElement('button');
+    edit.type='button';edit.textContent='Revisar y editar';
+    edit.setAttribute('aria-label','Revisar y editar guía de '+guide.repository);
+    edit.onclick=()=>openGuideEditor(guide,edit);
+    controls.append(reuse,edit,remove);row.append(title,controls);list.append(row);
   }
   if(hadFocus)githubRepo.focus();
 }
@@ -283,6 +287,82 @@ $('github-form').addEventListener('submit',async event=>{
   }catch(e){if(githubRepo.value.trim()===repository)inform('github-status',e.message,true)}
   finally{submit.disabled=false}
 });
+const guideEditor=$('guide-editor'), guideRepo=$('guide-repository');
+const guideEditorFields=$('guide-editor-fields'), guideEditorStatus='guide-editor-status';
+const guideVerify=$('guide-verify');
+const guideStepInputs=Array.from(guideEditor.querySelectorAll('input[type=checkbox][value]'));
+let editedGuide=null, guideProof=null, guideCheck=0, guideOpener=null;
+
+function updateGuideVerification(){
+  guideCheck++;
+  guideProof=null;
+  const changed=guideRepo.value.trim().toLowerCase()!==editedGuide.repository.toLowerCase();
+  guideVerify.hidden=!changed;
+  guideVerify.disabled=false;
+  inform(guideEditorStatus,changed?'Verifica el nuevo repositorio antes de guardar.':'');
+}
+function openGuideEditor(guide,opener){
+  editedGuide=guide;
+  guideOpener=opener;
+  $('guide-title').value=guide.title;
+  guideRepo.value=guide.repository;
+  $('guide-criterion').value=guide.criterion;
+  for(const input of guideStepInputs)input.checked=guide.steps.includes(input.value);
+  updateGuideVerification();
+  guideEditor.showModal();
+}
+guideRepo.addEventListener('input',updateGuideVerification);
+guideVerify.onclick=async()=>{
+  if(!guideRepo.reportValidity())return;
+  const check=++guideCheck, repository=guideRepo.value.trim();
+  guideProof=null;
+  guideVerify.disabled=true;
+  inform(guideEditorStatus,'Consultando solo datos públicos…');
+  try{
+    const result=await call('/api/tools/github',{repository,guide_id:editedGuide.id});
+    if(check!==guideCheck)return;
+    if(result.result.repository.toLowerCase()!==repository.toLowerCase()){
+      throw Error('GitHub devolvió un repositorio distinto.');
+    }
+    guideProof=result.receipt;
+    inform(guideEditorStatus,'Nuevo repositorio verificado.');
+  }catch(error){
+    if(check===guideCheck)inform(guideEditorStatus,error.message,true);
+  }finally{
+    if(check===guideCheck)guideVerify.disabled=false;
+  }
+};
+$('guide-editor-cancel').onclick=()=>guideEditor.close();
+guideEditor.oncancel=event=>{if(guideEditorFields.disabled)event.preventDefault()};
+guideEditor.onclose=()=>{
+  guideCheck++;
+  guideProof=null;
+  if(guideOpener.isConnected)guideOpener.focus();
+  else $('guide-list').querySelector('button')?.focus();
+};
+$('guide-editor-form').onsubmit=async event=>{
+  event.preventDefault();
+  if(guideBusy||guideEditorFields.disabled)return;
+  guideBusy=true;
+  guideEditorFields.disabled=true;
+  try{
+    const result=await call('/api/tool-guides/edit',{
+      id:editedGuide.id, original:editedGuide, repository:guideRepo.value.trim(),
+      title:$('guide-title').value, criterion:$('guide-criterion').value,
+      steps:['consultar',...guideStepInputs.filter(input=>input.checked).map(input=>input.value)],
+      receipt:guideProof
+    });
+    renderGuides(result.guides);
+    inform('guide-status','Cambios guardados en este equipo.');
+    guideEditor.close();
+  }catch(error){
+    inform(guideEditorStatus,error.message,true);
+  }finally{
+    guideBusy=false;
+    guideEditorFields.disabled=false;
+  }
+};
+
 async function saveGuide(path,body,message){
   if(guideBusy)return;
   guideBusy=true;

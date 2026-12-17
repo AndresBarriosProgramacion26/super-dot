@@ -33,3 +33,7 @@
 #demo-write fieldset{min-width:0}
 #demo-write input,#demo-write textarea{width:100%}
 #demo-details dd{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#guide-editor{width:min(92vw,500px);margin:auto;max-height:90vh;color:var(--ink)}
+#guide-editor fieldset{min-width:0;display:grid;gap:8px}
+#guide-editor input:not([type=checkbox]){width:100%}
