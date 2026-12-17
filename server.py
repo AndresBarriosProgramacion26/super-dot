@@ -143,6 +143,29 @@ GITHUB_TOOL = "github.repo.inspect.v1"
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
 
 
+GUIDE_STEPS = ("consultar", "revisar-rama", "revisar-estrellas")
+GUIDE_ROUTES = {"/api/tools/github", "/api/tool-guides", "/api/tool-guides/edit", "/api/tool-guides/remove"}
+
+
+def versioned_guide(guide):
+    return {
+        "schema_version": 1, "title": guide["repository"][:100], "steps": list(GUIDE_STEPS),
+        "criterion": "El repositorio público coincide con el esperado.", **guide,
+    }
+
+
+def guide_procedure(request):
+    title, steps, criterion = (request.get(key) for key in ("title", "steps", "criterion"))
+    for value, limit in ((title, 100), (criterion, 240)):
+        if (not isinstance(value, str) or not value.strip() or len(value) > limit
+                or not value.isprintable()):
+            raise ValueError("Indica un título de hasta 100 caracteres y un criterio de hasta 240.")
+    if (not isinstance(steps, list) or not steps or len(steps) > len(GUIDE_STEPS)
+            or steps != [step for step in GUIDE_STEPS if step in steps] or steps[0] != "consultar"):
+        raise ValueError("Selecciona pasos del catálogo en el orden indicado, empezando por Consultar.")
+    return {"title": title.strip(), "steps": steps, "criterion": criterion.strip()}
+
+
 def validate_repository(value):
     if not isinstance(value, str) or not REPOSITORY_NAME.fullmatch(value) or value.split("/")[1] in {".", ".."}:
         raise ValueError("Usa el formato propietario/repositorio de GitHub, sin enlaces ni claves.")
@@ -301,7 +324,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 try:
                     with lock:
                         guides = load().get("tool_guides", [])
-                    return self.output({"guides": guides})
+                    return self.output({"guides": [versioned_guide(guide) for guide in guides]})
                 except (OSError, ValueError, AttributeError):
                     return self.output({"error": "No fue posible leer las guías locales."}, 500)
             if path == "/api/config":
@@ -331,7 +354,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", "/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove", *RESTORE_ROUTES, *DEMO_WRITE_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -349,7 +372,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             try:
                 if route in DEMO_WRITE_ROUTES:
                     return self.demo_write(route, inp)
-                if route in {"/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove"}:
+                if route in GUIDE_ROUTES:
                     return self.tool_action(route, inp)
                 if route in RESTORE_ROUTES:
                     return self.restore(route, inp)
@@ -459,16 +482,21 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
         def tool_action(self, route, request):
             if route == "/api/tools/github":
                 repository = validate_repository(request.get("repository"))
+                guide_id = request.get("guide_id")
+                if guide_id is not None:
+                    with lock:
+                        if not any(guide["id"] == guide_id for guide in load().get("tool_guides", [])):
+                            raise ValueError("Esa guía ya no está guardada.")
                 result = github_inspector(repository)
                 receipt = uuid.uuid4().hex
                 with lock:
                     now = clock()
-                    for key, (_, expires) in list(tool_receipts.items()):
+                    for key, (_, expires, _) in list(tool_receipts.items()):
                         if expires <= now:
                             del tool_receipts[key]
                     if len(tool_receipts) >= 64:
                         del tool_receipts[next(iter(tool_receipts))]
-                    tool_receipts[receipt] = (result["repository"], now + timedelta(minutes=10))
+                    tool_receipts[receipt] = (result["repository"], now + timedelta(minutes=10), guide_id)
                 return self.output({"tool": GITHUB_TOOL, "result": result, "receipt": receipt})
             with lock:
                 data = load()
@@ -479,21 +507,53 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     if len(remaining) == len(guides):
                         raise ValueError("Esa guía ya no está guardada.")
                     guides = remaining
+                elif route == "/api/tool-guides/edit":
+                    guides = self.edit_guide(guides, request)
                 else:
                     receipt = request.get("receipt")
                     proof = tool_receipts.get(receipt) if isinstance(receipt, str) else None
-                    if proof is None or proof[1] <= clock():
+                    if proof is None or proof[1] <= clock() or proof[2] is not None:
                         raise ValueError("Vuelve a consultar GitHub antes de guardar una guía.")
                     repository = proof[0]
                     existing = next((guide for guide in guides if guide["repository"].lower() == repository.lower()), None)
                     if existing:
-                        return self.output({"guides": guides})
+                        return self.output({"guides": [versioned_guide(guide) for guide in guides]})
                     if len(guides) >= 20:
                         raise ValueError("Ya hay 20 guías. Quita una antes de guardar otra.")
-                    guides = guides + [{"id": uuid.uuid4().hex, "tool": GITHUB_TOOL, "repository": repository}]
+                    guides = guides + [versioned_guide({"id": uuid.uuid4().hex, "tool": GITHUB_TOOL, "repository": repository})]
                 data["tool_guides"] = guides
                 save(data)
-            return self.output({"guides": guides})
+                if route in {"/api/tool-guides/edit", "/api/tool-guides/remove"}:
+                    for token, (_, _, guide_id) in list(tool_receipts.items()):
+                        if guide_id == request.get("id"):
+                            del tool_receipts[token]
+            return self.output({"guides": [versioned_guide(guide) for guide in guides]})
+
+        def edit_guide(self, guides, request):
+            if set(request) - {"id", "repository", "title", "steps", "criterion", "receipt", "original"}:
+                raise ValueError("La guía contiene campos no permitidos.")
+            current = next((guide for guide in guides if guide["id"] == request.get("id")), None)
+            if current is None:
+                raise ValueError("Esa guía ya no está guardada.")
+            if request.get("original") != versioned_guide(current):
+                raise ValueError("La guía cambió en otra pestaña. Copia tu borrador y recarga para revisar los cambios.")
+            repository = validate_repository(request.get("repository"))
+            procedure = guide_procedure(request)
+            if repository.lower() != current["repository"].lower():
+                receipt = request.get("receipt")
+                proof = tool_receipts.get(receipt) if isinstance(receipt, str) else None
+                if (proof is None or proof[1] <= clock() or proof[2] != current["id"]
+                        or proof[0].lower() != repository.lower()):
+                    raise ValueError("Verifica el nuevo repositorio antes de guardar.")
+                if any(guide["id"] != current["id"] and guide["repository"].lower() == repository.lower()
+                       for guide in guides):
+                    raise ValueError("Ya hay una guía para ese repositorio.")
+                repository = proof[0]
+            else:
+                repository = current["repository"]
+            updated = {"id": current["id"], "tool": GITHUB_TOOL, "repository": repository,
+                       "schema_version": 1, **procedure}
+            return [updated if guide is current else guide for guide in guides]
 
         def restore(self, route, request):
             backup = validate_backup(request.get("backup"))

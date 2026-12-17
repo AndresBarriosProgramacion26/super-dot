@@ -244,7 +244,8 @@ class AppTests(unittest.TestCase):
         status, saved = self.api(guides, proof, app=app)
         self.assertEqual(status, 200)
         guide = saved["guides"][0]
-        self.assertEqual(guide, {"id": guide["id"], "tool": GITHUB_TOOL, "repository": "Example/Offline"})
+        self.assertEqual((guide["tool"], guide["repository"], guide["schema_version"]),
+                         (GITHUB_TOOL, "Example/Offline", 1))
         self.assertEqual(self.api(guides, proof, app=app)[1], saved)
         self.assertNotIn("tool_guides", self.api("/api/export", app=app)[1])
         restored = self.serve(create_server(0, self.state, self.env, github_inspector=inspect))
@@ -253,6 +254,72 @@ class AppTests(unittest.TestCase):
         now[0] = datetime(2030, 1, 1, 12, 11, tzinfo=timezone.utc)
         self.assertEqual(self.api(guides, proof, app=app)[0], 400)
         self.assertEqual(calls, ["Example/Offline"])
+
+    def test_stale_guide_cannot_overwrite_newer_edit(self):
+        legacy = [{"id": key, "repository": "Example/" + key, "tool": GITHUB_TOOL}
+                  for key in ("first", "second")]
+        self.state.write_text(json.dumps({"tool_guides": legacy, "messages": [], "tasks": []}))
+        app = self.serve(create_server(0, self.state, {}, github_inspector=lambda name: {"repository": name}))
+        base = "/api/tool-guides"
+        before = self.state.read_bytes()
+        first, second = self.api(base, app=app)[1]["guides"]
+        self.assertEqual(self.state.read_bytes(), before)
+        proof = self.api("/api/tools/github", {"guide_id": "first", "repository": "Example/New"}, app=app)[1]
+        draft = {"title": "Uno", "steps": ["consultar"], "criterion": "Correcto"}
+        def edit(original, **changes):
+            body = {**draft, "id": original["id"], "repository": original["repository"],
+                    "original": original, **changes}
+            return self.api(base + "/edit", body, app=app)[0]
+
+        self.assertEqual(edit(second, repository="Example/New", receipt=proof["receipt"]), 400)
+        self.assertEqual(edit(first, repository="Example/Other", receipt=proof["receipt"]), 400)
+        self.assertEqual(edit(first), 200)
+        saved = self.state.read_bytes()
+        self.assertEqual(edit(first, title="Dos"), 400)
+        self.assertEqual(self.state.read_bytes(), saved)
+        self.assertEqual(json.loads(saved)["tool_guides"][1], legacy[1])
+
+    def test_edit_legacy_guide_and_require_fresh_destination_verification(self):
+        calls = []
+
+        def inspect(repository):
+            calls.append(repository)
+            return {"repository": repository, "branch": "main", "stars": 1}
+
+        def start():
+            return self.serve(create_server(0, self.state, {}, github_inspector=inspect))
+
+        guide = {"id": "legacy", "tool": GITHUB_TOOL, "repository": "Example/Old"}
+        self.state.write_text(json.dumps({"messages": [], "tasks": [], "tool_guides": [guide]}))
+        app = start()
+        base = "/api/tool-guides"
+        def api(path, body=None):
+            return self.api(path, body, app=app)
+
+        before = self.state.read_bytes()
+        loaded = api(base)[1]["guides"][0]
+        self.assertEqual((loaded["title"], loaded["schema_version"]), ("Example/Old", 1))
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertFalse(calls)
+        edit = {"original": loaded, "id": "legacy", "repository": "Example/New", "title": "<b>Nota</b>",
+                "criterion": "La rama coincide", "steps": ["consultar", "revisar-rama"]}
+        path = base + "/edit"
+        self.assertEqual(api(path, edit)[0], 400)
+        verified = api("/api/tools/github", {"repository": "Example/New", "guide_id": "legacy"})[1]
+        edit["receipt"] = verified["receipt"]
+        for invalid in ({"title": "x"*101}, {"criterion": "x"*241}, {"steps": ["shell"]},
+                        {"steps": ["consultar", "consultar"]}, {"repository": "Example/Other"},
+                        {"command": "ficticio"}, {"repository": "https://example.test/a"}):
+            self.assertEqual(api(path, {**edit, **invalid})[0], 400)
+            self.assertEqual(self.state.read_bytes(), before)
+        status, saved = api(path, edit)
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["guides"], [{**{k: v for k, v in edit.items() if k not in ("receipt", "original")},
+                                            "tool": GITHUB_TOOL, "schema_version": 1}])
+        app = start()
+        self.assertEqual(api(base)[1], saved)
+        self.assertEqual(api(base + "/remove", {"id": "legacy"})[1], {"guides": []})
+        self.assertEqual(calls, ["Example/New"])
 
     def test_demo_write_requires_exact_unused_approval(self):
         base = "/api/demo-write/"

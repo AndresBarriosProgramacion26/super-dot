@@ -86,4 +86,28 @@
   </div>
   <p id="demo-write-status" class="status" role="status"></p>
 </section>
+<dialog class="card" id="guide-editor" aria-labelledby="guide-editor-heading">
+  <form id="guide-editor-form">
+    <fieldset id="guide-editor-fields">
+      <legend id="guide-editor-heading">Revisar y editar guía local</legend>
+      <p>Origen: consulta pública de GitHub. La guía solo guarda un procedimiento local.</p>
+      <label for="guide-title">Título de la guía</label>
+      <input id="guide-title" maxlength="100" required autofocus>
+      <label for="guide-repository">Repositorio de la guía</label>
+      <input id="guide-repository" maxlength="140" required>
+      <button id="guide-verify" type="button">Verificar nuevo repositorio en GitHub</button>
+      <fieldset>
+        <legend>Pasos del procedimiento</legend>
+        <label><input type="checkbox" checked disabled> Consultar el repositorio público</label>
+        <label><input type="checkbox" value="revisar-rama"> Revisar la rama principal</label>
+        <label><input type="checkbox" value="revisar-estrellas"> Revisar las estrellas</label>
+      </fieldset>
+      <label for="guide-criterion">Criterio de comprobación</label>
+      <input id="guide-criterion" maxlength="240" required>
+      <button type="submit">Guardar cambios</button>
+      <button id="guide-editor-cancel" type="button">Cancelar edición</button>
+    </fieldset>
+    <p id="guide-editor-status" class="status" role="status"></p>
+  </form>
+</dialog>
 <footer>Super Dot <span>·</span> Código abierto <span>·</span> Cada proveedor externo recibe solo su propio historial reciente.</footer></main></body></html>

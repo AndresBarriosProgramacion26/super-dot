@@ -50,6 +50,8 @@ En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las c
 
 Tras una consulta correcta, **Guardar como guía local** almacena el identificador de la herramienta y del repositorio para reutilizarlo. No almacena texto de GitHub, claves ni instrucciones externas. Puedes eliminar cada guía; reutilizarla solo rellena el formulario y requiere pulsar **Consultar** de nuevo. Las guías no forman parte de la copia de chats y pendientes.
 
+**Revisar o editar una guía** permite cambiar su título, los pasos del catálogo y el criterio de comprobación. Si cambias el repositorio, debes verificarlo explícitamente antes de guardar el nuevo destino. Se conservan las guías anteriores. Abrir o reutilizar una guía no ejecuta la consulta ni concede permisos. No pegues claves ni datos privados en el texto de una guía.
+
 **Ensayar una acción de escritura** usa un buzón ficticio. Escribe datos de prueba, revisa el destino y la nota, y elige confirmar, editar o cancelar. Confirmar genera un recibo simulado: no envía nada ni guarda la nota. La vista previa dura cinco minutos; otra vista previa o reiniciar el servidor la invalida. Si caduca o cambia, se conserva el borrador para revisarlo de nuevo.
 
 Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. YouTube, Discord y la navegación de sitios nuevos todavía no están conectados. No se intenta eludir verificaciones de sitios.
