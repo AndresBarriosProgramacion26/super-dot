@@ -680,3 +680,106 @@ accountStart.onclick=()=>accountAction('start');
 accountPoll.onclick=()=>accountAction('poll');
 accountDisconnect.onclick=()=>accountAction('disconnect');
 accountAction();
+
+const draftEndpoint='/api/connector-drafts';
+const draftSelection=$('connector-selection'), draftActivities=$('connector-activities');
+const draftFeedback='connector-feedback', draftForm=$('connector-find');
+const draftSave=$('connector-save'), draftApprove=$('connector-approve'), draftRevoke=$('connector-revoke');
+const draftStates={draft:'Sin aprobar',approved_demo:'Aprobado en Demo',revoked:'Aprobación simulada revocada'};
+let connectorDrafts=[], connectorDraft=null, draftBusy=false;
+
+function selectedActivities(){
+  return Array.from(draftActivities.querySelectorAll('input:checked'),input=>input.value);
+}
+function updateDraftControls(){
+  const selection=selectedActivities();
+  const unchanged=connectorDraft&&JSON.stringify(selection)===JSON.stringify(connectorDraft.scope);
+  draftSave.disabled=draftBusy||!connectorDraft||(unchanged&&connectorDraft.status==='draft');
+  draftApprove.disabled=draftBusy||!unchanged||!selection.length||connectorDraft.status!=='draft';
+  draftRevoke.disabled=draftBusy||connectorDraft?.status!=='approved_demo';
+  draftActivities.disabled=draftBusy;
+  draftSelection.disabled=draftBusy;
+  $('connector-refresh').disabled=draftBusy;
+  for(const field of draftForm.elements)field.disabled=draftBusy;
+  if(connectorDraft){
+    const state=draftStates[connectorDraft.status]+' · Revisión '+connectorDraft.revision;
+    $('connector-state').textContent=unchanged?state:'Cambios sin guardar · Estado guardado: '+state;
+  }
+}
+function renderConnectorDraft(id){
+  draftSelection.replaceChildren(new Option('Seleccionar borrador',''));
+  for(const draft of connectorDrafts){
+    draftSelection.add(new Option(draft.manifest.provider+' · '+draft.id.slice(0,8),draft.id));
+  }
+  connectorDraft=connectorDrafts.find(draft=>draft.id===id)||null;
+  draftSelection.value=connectorDraft?.id||'';
+  $('connector-review').hidden=!connectorDraft;
+  draftActivities.replaceChildren();
+  if(connectorDraft){
+    const manifest=connectorDraft.manifest;
+    $('connector-review-title').textContent=manifest.provider;
+    $('connector-source').textContent=manifest.source.title+' v'+manifest.source.version+' · '+manifest.source.url+
+      ' · Dominio propuesto: '+manifest.domains.join(', ');
+    const legend=document.createElement('legend');
+    legend.textContent='Actividades y permisos propuestos';
+    draftActivities.append(legend);
+    for(const operation of manifest.operations){
+      const input=document.createElement('input'), label=document.createElement('label');
+      input.type='checkbox';
+      input.value=operation.id;
+      input.checked=connectorDraft.scope.includes(operation.id);
+      label.append(input,' '+operation.label+' · '+operation.permission);
+      draftActivities.append(label);
+    }
+  }
+  updateDraftControls();
+}
+async function runDraftAction(action, body){
+  if(draftBusy)return;
+  draftBusy=true;
+  updateDraftControls();
+  inform(draftFeedback,'');
+  try{
+    const result=action?await call(draftEndpoint+'/'+action,body):await call(draftEndpoint);
+    if(result.verification==='unverified'){
+      inform(draftFeedback,'Sin verificar. El nombre o enlace no está en el catálogo local.',true);
+      return;
+    }
+    if(result.draft){
+      const index=connectorDrafts.findIndex(draft=>draft.id===result.draft.id);
+      if(index<0)connectorDrafts.push(result.draft);
+      else connectorDrafts[index]=result.draft;
+      renderConnectorDraft(result.draft.id);
+      $('connector-review-title').focus();
+      const messages={
+        create:'Borrador creado para revisar.',edit:'Actividades guardadas. Revisa y confirma el nuevo alcance.',
+        approve:'Aprobación simulada registrada para las actividades mostradas.',
+        revoke:'Aprobación simulada revocada.'
+      };
+      inform(draftFeedback,messages[action]);
+    }else{
+      connectorDrafts=result.drafts;
+      renderConnectorDraft(connectorDraft?.id);
+    }
+  }catch(error){
+    inform(draftFeedback,error.message,true);
+  }finally{
+    draftBusy=false;
+    updateDraftControls();
+  }
+}
+draftForm.onsubmit=event=>{
+  event.preventDefault();
+  runDraftAction('create',{reference:$('connector-reference').value.trim()});
+};
+draftSelection.onchange=()=>{renderConnectorDraft(draftSelection.value);inform(draftFeedback,'')};
+draftActivities.onchange=updateDraftControls;
+$('connector-refresh').onclick=()=>runDraftAction();
+for(const [button,action] of [[draftSave,'edit'],[draftApprove,'approve'],[draftRevoke,'revoke']]){
+  button.onclick=()=>{
+    const body={id:connectorDraft.id,revision:connectorDraft.revision};
+    if(action!=='revoke')body.scope=selectedActivities();
+    runDraftAction(action,body);
+  };
+}
+runDraftAction();

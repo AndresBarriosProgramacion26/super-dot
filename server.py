@@ -221,6 +221,31 @@ def read_discord_channel(channel_id, token):
     raise RuntimeError("Discord devolvió datos inesperados para un canal de servidor.")
 
 
+CONNECTOR_DRAFT_ROOT = "/api/connector-drafts"
+CONNECTOR_DRAFT_ROUTES = {CONNECTOR_DRAFT_ROOT + "/" + action
+                          for action in ("create", "edit", "approve", "revoke")}
+CONNECTOR_DEMO = {
+    "provider": "Agenda Demo",
+    "verification": "fixture_local",
+    "source": {"title": "Especificación ficticia de Agenda Demo", "version": 1,
+               "url": "https://docs.agenda-demo.example/v1/conector"},
+    "domains": ["api.agenda-demo.example"],
+    "operations": [
+        {"id": "list_events", "label": "Listar eventos ficticios", "permission": "events:read"},
+        {"id": "check_availability", "label": "Consultar disponibilidad ficticia", "permission": "availability:read"},
+    ],
+}
+
+
+def connector_scope(value):
+    valid = [operation["id"] for operation in CONNECTOR_DEMO["operations"]]
+    if (not isinstance(value, list) or len(value) > len(valid)
+            or any(not isinstance(item, str) or item not in valid for item in value)
+            or len(set(value)) != len(value)):
+        raise ValueError("Selecciona solo actividades rutinarias del catálogo local.")
+    return [item for item in valid if item in value]
+
+
 GITHUB_DEVICE_ROUTES = {"/api/github-account/" + action for action in ("start", "poll", "disconnect")}
 GITHUB_READ_ROUTES = {"/api/github-account/installations", "/api/github-account/repositories"}
 GITHUB_INSTALLATIONS_URL = "https://api.github.com/user/installations"
@@ -593,6 +618,16 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             path = urlsplit(self.path).path
+            if path == CONNECTOR_DRAFT_ROOT:
+                if (self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
+                        or self.headers.get("Origin") not in {None, "http://" + self.headers["Host"]}):
+                    return self.output({"error": "Abre el catálogo desde Super Dot local."}, 403)
+                try:
+                    with lock:
+                        drafts = load().get("connector_drafts", [])
+                    return self.output({"drafts": drafts})
+                except (OSError, ValueError):
+                    return self.output({"error": "No fue posible leer los borradores locales."}, 500)
             if path == "/api/github-account":
                 if (self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
                         or self.headers.get("Origin") not in {None, "http://" + self.headers["Host"]}):
@@ -639,12 +674,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES) and (
+            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES) and (
                 self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -660,6 +695,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in CONNECTOR_DRAFT_ROUTES:
+                    return self.connector_draft_action(route.rsplit("/", 1)[-1], inp)
                 if route in GITHUB_READ_ROUTES:
                     if route.endswith("/repositories"):
                         if set(inp) != {"installation_id"} or not valid_github_id(inp["installation_id"]):
@@ -882,6 +919,48 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             updated = {"id": current["id"], "tool": GITHUB_TOOL, "repository": repository,
                        "schema_version": 1, **procedure}
             return [updated if guide is current else guide for guide in guides]
+
+        def connector_draft_action(self, action, request):
+            if action == "create":
+                reference = request.get("reference")
+                if set(request) != {"reference"} or not isinstance(reference, str) or not 0 < len(reference) <= 240:
+                    raise ValueError("Indica un nombre o una URL del catálogo local.")
+                reference = reference.strip()
+                if (reference.casefold() != CONNECTOR_DEMO["provider"].casefold()
+                        and reference != CONNECTOR_DEMO["source"]["url"]):
+                    return self.output({"verification": "unverified"})
+
+            with lock:
+                data = load()
+                drafts = data.setdefault("connector_drafts", [])
+                if action == "create":
+                    if len(drafts) >= 20:
+                        raise ValueError("Se alcanzó el máximo de 20 borradores locales.")
+                    draft = {"id": uuid.uuid4().hex, "schema_version": 1, "revision": 1,
+                             "status": "draft", "scope": ["list_events"], "manifest": CONNECTOR_DEMO}
+                    drafts.append(draft)
+                else:
+                    keys = {"id", "revision"} | ({"scope"} if action in {"edit", "approve"} else set())
+                    if set(request) != keys or type(request["revision"]) is not int:
+                        raise ValueError("Solicitud de revisión inválida.")
+                    draft = next((row for row in drafts if row["id"] == request["id"]), None)
+                    if draft is None or request["revision"] != draft["revision"]:
+                        return self.output({"error": "El borrador cambió. Vuelve a consultarlo antes de decidir."}, 409)
+                    if action == "edit":
+                        draft.update(scope=connector_scope(request["scope"]), status="draft")
+                    elif action == "approve":
+                        scope = connector_scope(request["scope"])
+                        if (draft["status"] != "draft" or not scope or scope != draft["scope"]
+                                or draft["manifest"] != CONNECTOR_DEMO):
+                            raise ValueError("Guarda el alcance exacto y revísalo antes de confirmar.")
+                        draft["status"] = "approved_demo"
+                    else:
+                        if draft["status"] != "approved_demo":
+                            raise ValueError("Solo se puede revocar un alcance simulado aprobado.")
+                        draft["status"] = "revoked"
+                    draft["revision"] += 1
+                save(data)
+            return self.output({"draft": draft})
 
         def restore(self, route, request):
             backup = validate_backup(request.get("backup"))
