@@ -139,7 +139,7 @@ def create_server(port=8765, state_path=None, env=None, public=None):
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle"}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit"}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -171,7 +171,7 @@ def create_server(port=8765, state_path=None, env=None, public=None):
                     return self.output(data)
                 with lock:
                     data = load()
-                    if route == "/api/tasks":
+                    if route in {"/api/tasks", "/api/tasks/edit"}:
                         title, due = inp.get("title"), inp.get("due", "")
                         if not isinstance(title, str) or not title.strip() or len(title) > 120:
                             raise ValueError("Escribe un título de 1 a 120 caracteres.")
@@ -184,6 +184,7 @@ def create_server(port=8765, state_path=None, env=None, public=None):
                                 datetime.fromisoformat(due.removesuffix("Z") + "+00:00")
                             except ValueError:
                                 raise ValueError("Usa una fecha válida.") from None
+                    if route == "/api/tasks":
                         if len(data["tasks"]) >= 500:
                             raise ValueError("Ya hay 500 pendientes.")
                         data["tasks"].append({"id": uuid.uuid4().hex, "title": title.strip(), "due": due, "done": False})
@@ -191,7 +192,10 @@ def create_server(port=8765, state_path=None, env=None, public=None):
                         task = next((t for t in data["tasks"] if t["id"] == inp.get("id")), None)
                         if task is None:
                             raise ValueError("No se encontró el pendiente.")
-                        task["done"] = not task["done"]
+                        if route == "/api/tasks/edit":
+                            task.update(title=title.strip(), due=due)
+                        else:
+                            task["done"] = not task["done"]
                     save(data)
                 return self.output(data)
             except RuntimeError as exc:
