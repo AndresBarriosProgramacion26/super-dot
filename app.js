@@ -114,3 +114,67 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
     selectHint();renderMessages();renderTasks();$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
   }catch(e){inform('chat-status',e.message,true)}
 })();
+
+
+// This queue is independent of chat: no model can schedule or execute a reminder.
+const reminderLabels={scheduled:'Programado',delivered:'Entregado',cancelled:'Cancelado'};
+let reminderVersion=0, reminderSnapshot='', reminderBusy=false;
+function showReminders(rows){
+  const signature=JSON.stringify(rows);
+  if(signature===reminderSnapshot)return;
+  reminderSnapshot=signature;
+  const list=$('reminder-list'), entries=[];
+  const scheduled=rows.filter(r=>r.status==='scheduled').sort((a,b)=>new Date(a.due)-new Date(b.due));
+  const finished=rows.filter(r=>r.status!=='scheduled').reverse();
+  $('reminder-count').textContent=rows.length?
+    scheduled.length+' programados · '+finished.filter(r=>r.status==='delivered').length+' entregados':
+    'No hay recordatorios todavía.';
+  for(const r of [...scheduled,...finished]){
+    const li=document.createElement('li'), title=document.createElement('strong'), detail=document.createElement('span');
+    title.textContent=r.title;
+    const local=value=>new Date(value).toLocaleString('es-CO');
+    detail.textContent=reminderLabels[r.status]+' · '+local(r.due)+(r.delivered_at?' · Registrado: '+local(r.delivered_at):'');
+    li.append(title,detail);
+    if(r.status==='scheduled'){
+      const button=document.createElement('button');button.type='button';
+      button.textContent='Cancelar';button.setAttribute('aria-label','Cancelar recordatorio '+r.title);
+      button.onclick=()=>mutateReminder('/api/reminders/cancel',{id:r.id},true);
+      li.append(button);
+    }
+    entries.push(li);
+  }
+  const hadListFocus=list.contains(document.activeElement);
+  list.replaceChildren(...entries);
+  if(hadListFocus)$('reminder-add').focus();
+}
+async function refreshReminders(){
+  if(reminderBusy||document.hidden)return;
+  const version=++reminderVersion;
+  try{
+    const data=await call('/api/reminders');
+    if(version===reminderVersion)showReminders(data.reminders);
+  }catch(e){if(version===reminderVersion)inform('reminder-status',e.message,true)}
+}
+async function mutateReminder(path,body,cancelling=false){
+  if(reminderBusy)return false;
+  reminderBusy=true;++reminderVersion;
+  try{
+    showReminders((await call(path,body)).reminders);
+    inform('reminder-status',cancelling?'Recordatorio cancelado.':'Recordatorio programado.');
+    return true;
+  }catch(e){inform('reminder-status',e.message,true);return false}
+  finally{reminderBusy=false}
+}
+$('reminder-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const title=$('reminder-title').value.trim(), input=$('reminder-time').value, date=new Date(input);
+  if(!title||!input||Number.isNaN(date.getTime())){inform('reminder-status','Escribe el texto y elige la fecha y hora.',true);return;}
+  const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  if(local!==input.slice(0,16)){inform('reminder-status','Esa hora no existe en tu zona horaria. Elige otra.',true);return;}
+  if(await mutateReminder('/api/reminders',{title,due:date.toISOString()})){
+    if($('reminder-title').value.trim()===title)$('reminder-title').value='';
+    if($('reminder-time').value===input)$('reminder-time').value='';
+  }
+});
+document.addEventListener('visibilitychange',refreshReminders);
+(async function remindersLoop(){await refreshReminders();setTimeout(remindersLoop,5000)})();

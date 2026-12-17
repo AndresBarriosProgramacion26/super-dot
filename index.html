@@ -20,6 +20,18 @@
     <p id="edit-status" role="alert"></p>
   </form>
 </dialog>
+<section class="card" aria-labelledby="reminders-heading">
+  <h2 id="reminders-heading">Recordatorios locales</h2>
+  <p id="reminder-help">Super Dot los registra aunque cierres la pestaña, mientras el servidor siga encendido. Si está apagado al vencer, aparecen al volver a iniciarlo. No envía correo ni avisos del sistema.</p>
+  <form id="reminder-form" aria-describedby="reminder-help">
+    <label>Qué quieres recordar<input id="reminder-title" maxlength="120" required></label>
+    <label>Fecha y hora local<input id="reminder-time" type="datetime-local" required></label>
+    <button type="submit" id="reminder-add">Programar recordatorio</button>
+  </form>
+  <p id="reminder-status" role="status"></p>
+  <p id="reminder-count" role="status"></p>
+  <ul id="reminder-list"></ul>
+</section>
 <section class="card" aria-labelledby="export-heading">
   <h2 id="export-heading">Exportar datos</h2>
   <p id="export-privacy">El JSON incluye el texto de tus conversaciones guardadas y tus pendientes. Puede contener información privada. Guarda el archivo en un lugar seguro y revisa su contenido antes de compartirlo.</p>
