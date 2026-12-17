@@ -76,6 +76,57 @@ def check_reminders(page, state_path, now):
     assert {row["due"] for row in stored} == {"2030-01-01T12:01:00Z", "2030-01-01T12:02:00Z"}
 
 
+def check_restore(browser, url, state_path, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844}, timezone_id="America/Bogota")
+        watch_page(page)
+        page.goto(url + "/")
+        expect(page.locator("#provider")).to_have_value("demo")
+        page.get_by_text("Restaurar una copia local", exact=True).press("Enter")
+        file = page.get_by_label("Seleccionar copia JSON")
+        status = page.locator("#restore-status")
+        apply = page.get_by_role("button", name="Reemplazar chats y pendientes")
+        before = state_path.read_bytes()
+        file.set_input_files({"name": "rota.json", "mimeType": "application/json", "buffer": b"{rota"})
+        expect(status).to_contain_text("no es JSON válido")
+        expect(apply).to_be_hidden()
+        assert state_path.read_bytes() == before
+
+        prefix = f"Recuperado {width}"
+        backup = {"schema_version": 1, "messages": [{"provider": "demo", "role": "user", "content": prefix}],
+                  "tasks": [{"id": f"restaurado-{width}", "title": prefix, "due": "", "done": True}]}
+        valid = {"name": "copia.json", "mimeType": "application/json", "buffer": json.dumps(backup).encode()}
+        file.set_input_files(valid)
+        expect(status).to_contain_text("Copia: 1 mensaje y 1 pendiente")
+        expect(apply).to_be_visible()
+        assert state_path.read_bytes() == before
+        page.get_by_role("button", name="Cancelar restauración").press("Enter")
+        expect(file).to_be_focused()
+        expect(apply).to_be_hidden()
+        assert state_path.read_bytes() == before
+        file.set_input_files(valid)
+        expect(apply).to_be_visible()
+        result = page.request.post(url + "/api/tasks", data={"title": "Cambio de otra pestaña"})
+        assert result.ok
+        newer = state_path.read_bytes()
+        apply.press("Enter")
+        expect(status).to_contain_text("datos actuales cambiaron")
+        expect(apply).to_be_hidden()
+        assert state_path.read_bytes() == newer
+        file.set_input_files(valid)
+        expect(apply).to_be_visible()
+        apply.press("Enter")
+        expect(status).to_contain_text("Copia restaurada")
+        expect(file).to_be_focused()
+        expect(page.get_by_role("checkbox", name=prefix)).to_be_checked()
+        expect(page.locator("#messages .user")).to_have_text(prefix)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.reload()
+        expect(page.get_by_role("checkbox", name=prefix)).to_be_checked()
+        assert json.loads(state_path.read_bytes())["reminders"] == json.loads(before)["reminders"]
+        page.close()
+
+
 def main():
     now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
     with TemporaryDirectory() as tmp, create_server(0, Path(tmp) / "state.json", {}, clock=lambda: now[0]) as server:
@@ -185,7 +236,17 @@ def main():
                 expect(page.get_by_role("checkbox", name="Título corregido")).not_to_be_checked()
                 expect(page.locator("#task-list time")).to_have_attribute("datetime", original_due)
                 check_reminders(page, Path(tmp) / "state.json", now)
-                check_export(page, Path(tmp) / "state.json")
+                state_path = Path(tmp) / "state.json"
+                check_export(page, state_path)
+                stored = json.loads(state_path.read_bytes())
+                stored["reminders"] = [{"id": "conservar", "title": "Conservar", "status": "cancelled", "due": "2030-01-01T12:30:00Z"}]
+                state_path.write_text(json.dumps(stored), encoding="utf-8")
+
+                def watch_page(other):
+                    other.on("pageerror", lambda exc: errors.append(str(exc)))
+                    other.route("**/*", local_only)
+
+                check_restore(browser, url, state_path, watch_page)
                 assert not errors and not remote, (errors, remote)
                 browser.close()
         finally:
