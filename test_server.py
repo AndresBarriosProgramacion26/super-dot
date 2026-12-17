@@ -419,6 +419,73 @@ class AppTests(unittest.TestCase):
             self.assertEqual(len(received), 7)
             self.assertFalse(self.state.exists())
 
+    def test_discord_access_gate_and_read_only_projection(self):
+        route = "/api/tools/discord"
+        token = "fake-bot-token-only-for-tests"
+        ids = [f"12345678901234567{i}" for i in range(8)]
+        seen = []
+
+        class DiscordStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.command, self.path, self.headers.get("Authorization")))
+                channel_id = self.path.rsplit("/", 1)[-1]
+                index = ids.index(channel_id) if channel_id in ids else -1
+                status = {1: 403, 2: 307}.get(index, 200)
+                self.send_response(status)
+                if status == 307:
+                    self.send_header("Location", "/do-not-follow")
+                self.end_headers()
+                data = {"id": channel_id, "guild_id": "987654321098765432", "name": "canal-ficticio",
+                        "type": 0, "topic": token}
+                if index == 3:
+                    data.update(type=1, recipients=[{"id": "333"}])
+                elif index == 4:
+                    data["id"] = ids[0]
+                elif index == 5:
+                    data["name"] = token
+                elif index == 6:
+                    data["type"] = 11
+                key_bytes = token.encode()
+                body = key_bytes if status != 200 else json.dumps(data).encode()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        stub = self.serve(ThreadingHTTPServer(("127.0.0.1", 0), DiscordStub))
+        app = self.serve(create_server(0, self.state, {
+            "SUPERDOT_DISCORD_BOT_TOKEN": token, "SUPERDOT_DISCORD_CHANNEL_IDS": ", ".join(ids[:-1]),
+        }))
+        invalid_config = self.serve(create_server(0, self.state, {
+            "SUPERDOT_DISCORD_BOT_TOKEN": token, "SUPERDOT_DISCORD_CHANNEL_IDS": ids[0] + ",https://invalid.test",
+        }))
+
+        def lookup(channel_id, mode="live", target=app):
+            status, data = self.api(route, {"id": channel_id, "mode": mode}, app=target)
+            self.assertNotIn(token, json.dumps(data))
+            return status, data
+
+        with patch("server.DISCORD_ENDPOINT", f"http://127.0.0.1:{stub.server_port}/channels/"):
+            self.assertEqual(lookup(ids[0], "demo", self.app)[0], 200)
+            self.assertEqual(lookup(ids[0], "demo")[0], 200)
+            self.assertEqual(lookup(ids[0], target=self.app)[0], 403)
+            self.assertEqual(lookup(ids[0], target=invalid_config)[0], 403)
+            self.assertEqual(lookup(ids[-1])[0], 403)
+            for value in (0, "0", "0123", "18446744073709551616", "../channels/123", "１２３"):
+                self.assertEqual(lookup(value)[0], 400)
+            config = self.api("/api/config", app=app)[1]
+            self.assertTrue(config["discord_enabled"])
+            self.assertNotIn(token, json.dumps(config))
+            self.assertNotIn(ids[0], json.dumps(config))
+            self.assertEqual(seen, [])
+            self.assertEqual(lookup(ids[0]), (200, {"channel": {
+                "id": ids[0], "name": "canal-ficticio", "type": 0,
+            }}))
+            for channel_id in ids[1:-1]:
+                self.assertEqual(lookup(channel_id)[0], 502)
+            self.assertEqual(seen, [("GET", "/channels/" + value, "Bot " + token) for value in ids[:-1]])
+            self.assertFalse(self.state.exists())
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

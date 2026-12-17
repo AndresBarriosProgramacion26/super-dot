@@ -108,7 +108,7 @@ $('tasks').addEventListener('submit',async e=>{
 $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
 (async()=>{
   try{
-    const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;$('youtube-live').disabled=!cfg.youtube_enabled;$('provider').replaceChildren();
+    const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
     selectHint();renderMessages();renderTasks();$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
@@ -492,6 +492,44 @@ youtubeForm.onsubmit=async event=>{
     inform(youtubeStatus,mode==='demo'?'Resultado ficticio de demostración.':'Canal público encontrado.');
   }catch(error){
     if(revision===youtubeRevision)inform(youtubeStatus,error.message,true);
+  }finally{
+    submit.disabled=false;
+  }
+};
+
+const discordForm=$('discord-form'), discordLive=$('discord-live');
+const discordResult=$('discord-result'), discordStatus='discord-status';
+let discordRevision=0;
+discordForm.addEventListener('input',()=>{
+  discordRevision++;
+  discordResult.replaceChildren();
+  inform(discordStatus,'');
+});
+discordForm.onsubmit=async event=>{
+  event.preventDefault();
+  const submit=$('discord-submit');
+  if(submit.disabled)return;
+  const revision=++discordRevision, mode=discordLive.checked?'live':'demo';
+  submit.disabled=true;
+  discordResult.replaceChildren();
+  inform(discordStatus,mode==='demo'?'Consultando datos ficticios…':'Consultando Discord…');
+  try{
+    const {channel}=await call('/api/tools/discord',{id:$('discord-channel').value.trim(),mode});
+    if(revision!==discordRevision)return;
+    if(!channel){
+      inform(discordStatus,'Canal ficticio no encontrado.');
+      return;
+    }
+    const types={0:'Texto',2:'Voz',4:'Categoría',5:'Anuncios',13:'Escenario',15:'Foro',16:'Multimedia'};
+    for(const [label,text] of [['Nombre',channel.name],['ID',channel.id],['Tipo',types[channel.type]]]){
+      const term=document.createElement('dt'), value=document.createElement('dd');
+      term.textContent=label;
+      value.textContent=text;
+      discordResult.append(term,value);
+    }
+    inform(discordStatus,mode==='demo'?'Resultado ficticio de demostración.':'Canal de servidor encontrado.');
+  }catch(error){
+    if(revision===discordRevision)inform(discordStatus,error.message,true);
   }finally{
     submit.disabled=false;
   }

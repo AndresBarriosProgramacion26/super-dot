@@ -182,6 +182,44 @@ def youtube_result(payload, key):
     raise RuntimeError("YouTube devolvió un canal con datos no válidos.")
 
 
+DISCORD_ROUTE = "/api/tools/discord"
+DISCORD_ENDPOINT = "https://discord.com/api/v10/channels/"
+DISCORD_GUILD_CHANNEL_TYPES = {0, 2, 4, 5, 13, 15, 16}
+DISCORD_RESPONSE_LIMIT = 65536
+DISCORD_DEMO_ID = "123456789012345678"
+
+
+def valid_discord_id(value):
+    return (isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,19}", value)
+            and int(value) <= (1 << 64) - 1)
+
+
+def read_discord_channel(channel_id, token):
+    request = Request(DISCORD_ENDPOINT + channel_id, headers={
+        "Authorization": "Bot " + token, "Accept": "application/json", "User-Agent": "DiscordBot (https://github.com/AndresBarriosProgramacion26/super-dot, 1.0)",
+    }, method="GET")
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(request, timeout=5) as response:
+            raw = response.read(DISCORD_RESPONSE_LIMIT + 1)
+        if len(raw) > DISCORD_RESPONSE_LIMIT:
+            raise ValueError()
+        data = json.loads(raw)
+    except HTTPError as exc:
+        with exc:
+            if exc.code in {401, 403, 404, 429}:
+                raise RuntimeError("Discord rechazó o limitó la consulta del canal.") from None
+            raise RuntimeError("Discord no pudo responder a la consulta.") from None
+    except (OSError, HTTPException, ValueError, RecursionError):
+        raise RuntimeError("No fue posible leer la respuesta de Discord.") from None
+
+    if isinstance(data, dict) and data.get("id") == channel_id and valid_discord_id(data.get("guild_id")):
+        name, kind = data.get("name"), data.get("type")
+        if (isinstance(name, str) and name.strip() and len(name) <= 100 and name.isprintable()
+                and token not in name and type(kind) is int and kind in DISCORD_GUILD_CHANNEL_TYPES):
+            return {"name": name, "id": channel_id, "type": kind}
+    raise RuntimeError("Discord devolvió datos inesperados para un canal de servidor.")
+
+
 GITHUB_TOOL = "github.repo.inspect.v1"
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
 
@@ -261,6 +299,10 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
     github_inspector = github_inspector or inspect_github
     clock = clock or (lambda: datetime.now(timezone.utc))
     env = os.environ if env is None else env
+    discord_token = env.get("SUPERDOT_DISCORD_BOT_TOKEN", "").strip()
+    discord_ids = {part.strip() for part in env.get("SUPERDOT_DISCORD_CHANNEL_IDS", "").split(",")}
+    discord_enabled = bool(re.fullmatch(r"[A-Za-z0-9_.-]{20,256}", discord_token)
+                           and all(valid_discord_id(value) and discord_token not in value for value in discord_ids))
     youtube_key = env.get("SUPERDOT_YOUTUBE_API_KEY", "").strip()
     youtube_enabled = bool(re.fullmatch(r"[A-Za-z0-9_-]{20,128}", youtube_key))
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
@@ -373,7 +415,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 except (OSError, ValueError, AttributeError):
                     return self.output({"error": "No fue posible leer las guías locales."}, 500)
             if path == "/api/config":
-                return self.output({"providers": providers(env), "youtube_enabled": youtube_enabled})
+                return self.output({"providers": providers(env), "youtube_enabled": youtube_enabled, "discord_enabled": discord_enabled})
             if path == "/api/export" and self.headers.get("Sec-Fetch-Site") not in {None, "same-origin", "none"}:
                 return self.output({"error": "Abre Super Dot para descargar la copia local."}, 403)
             if path in {"/api/state", "/api/export"}:
@@ -399,7 +441,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -415,6 +457,20 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route == DISCORD_ROUTE:
+                    channel_id, mode = inp.get("id"), inp.get("mode")
+                    if set(inp) != {"id", "mode"} or not valid_discord_id(channel_id) or mode not in ("demo", "live"):
+                        raise ValueError("Indica un ID numérico de canal válido.")
+                    if mode == "demo":
+                        channel = ({"name": "canal-ficticio", "id": DISCORD_DEMO_ID, "type": 0}
+                                   if channel_id == DISCORD_DEMO_ID else None)
+                    else:
+                        if not discord_enabled:
+                            return self.output({"error": "Configura un bot y una lista de canales en el servidor."}, 403)
+                        if channel_id not in discord_ids:
+                            return self.output({"error": "Ese canal no está en la lista local permitida."}, 403)
+                        channel = read_discord_channel(channel_id, discord_token)
+                    return self.output({"channel": channel})
                 if route == YOUTUBE_ROUTE:
                     handle, mode = inp.get("handle"), inp.get("mode")
                     if (set(inp) != {"handle", "mode"} or not isinstance(handle, str)

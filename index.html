@@ -59,6 +59,18 @@
   <p id="youtube-status" class="status" role="status"></p>
   <p id="youtube-result"></p>
 </section>
+<section class="card" id="discord" aria-labelledby="discord-heading">
+  <h2 id="discord-heading">Consultar un canal de Discord</h2>
+  <p id="discord-help">Para probar sin conexión, usa el ID ficticio 123456789012345678. La consulta real requiere un bot y una lista de canales permitidos configurados en el servidor.</p>
+  <form id="discord-form" aria-describedby="discord-help" autocomplete="off">
+    <label for="discord-channel">ID del canal de Discord</label>
+    <input id="discord-channel" inputmode="numeric" maxlength="20" required>
+    <label for="discord-live"><input id="discord-live" type="checkbox" disabled> Consultar Discord en vivo</label>
+    <button id="discord-submit" type="submit">Consultar Discord</button>
+  </form>
+  <p id="discord-status" class="status" role="status"></p>
+  <dl id="discord-result"></dl>
+</section>
 <section class="card" aria-labelledby="export-heading">
   <h2 id="export-heading">Exportar datos</h2>
   <p id="export-privacy">El JSON incluye el texto de tus conversaciones guardadas y tus pendientes. Puede contener información privada. Guarda el archivo en un lugar seguro y revisa su contenido antes de compartirlo.</p>
