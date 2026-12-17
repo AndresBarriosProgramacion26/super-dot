@@ -102,6 +102,23 @@ class AppTests(unittest.TestCase):
         self.assertEqual(json.loads(self.state.read_bytes())["tasks"],
                          [{**original, "title": "Cambio", "done": True}])
 
+    def test_export_attachment_and_cross_origin_rejection(self):
+        sample = {"messages": [{"provider": "demo", "role": "user", "content": "Ensayo", "secret": "oculto"}],
+                  "tasks": [], "provider": "demo", "config": {"token": "oculto"}}
+        self.state.write_text(json.dumps(sample), encoding="utf-8")
+        before = self.state.read_bytes()
+        for site in ("cross-site", "same-site"):
+            self.assertEqual(self.api("/api/export", headers={"Sec-Fetch-Site": site})[0], 403)
+        request = Request(f"http://127.0.0.1:{self.app.server_port}/api/export",
+                          headers={"Sec-Fetch-Site": "same-origin"})
+        with urlopen(request, timeout=3) as response:
+            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="super-dot-export.json"')
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(json.load(response), {
+                "schema_version": 1, "messages": [{"provider": "demo", "role": "user", "content": "Ensayo"}], "tasks": [],
+            })
+        self.assertEqual(self.state.read_bytes(), before)
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

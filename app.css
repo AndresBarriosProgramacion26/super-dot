@@ -4,3 +4,6 @@
 #editor::backdrop{background:#0009}
 #edit-form{display:grid;gap:12px}
 #edit-form input{min-width:0}
+
+[aria-labelledby="export-heading"]{margin-top:20px}
+[aria-labelledby="export-heading"] a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline}

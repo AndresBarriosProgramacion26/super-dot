@@ -1,4 +1,5 @@
 """Smoke-test the offline Super Dot UI with a real Chromium browser."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -9,6 +10,40 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import create_server
+
+
+def check_export(page, state_path):
+    expected = {
+        "schema_version": 1,
+        "messages": [{"provider": "demo", "role": "user", "content": "Reunión de ensayo 📋"}],
+        "tasks": [{"id": "ensayo", "title": "Revisar notas", "due": "", "done": True}],
+    }
+    stored = {
+        "provider": "demo",
+        "unknown": {"internal_path": "/ficticio/datos.json"},
+        "messages": [{**expected["messages"][0], "credential": "clave-ficticia"}],
+        "tasks": [{**expected["tasks"][0], "environment": {"TOKEN": "valor-ficticio"}}],
+    }
+    state_path.write_text(json.dumps(stored), encoding="utf-8")
+    before = state_path.read_bytes()
+    page.reload()
+    expect(page.locator("#provider")).to_have_value("demo")
+    link = page.get_by_role("link", name="Descargar JSON")
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        expect(page.locator("#export-privacy")).to_be_visible()
+        expect(link).to_have_accessible_description("El JSON incluye el texto de tus conversaciones "
+                                                   "guardadas y tus pendientes. Puede contener "
+                                                   "información privada. Guarda el archivo en un "
+                                                   "lugar seguro y revisa su contenido antes de compartirlo.")
+        with page.expect_download() as result:
+            link.press("Enter")
+        download = result.value
+        assert download.suggested_filename == "super-dot-export.json"
+        assert json.loads(download.path().read_text(encoding="utf-8")) == expected
+        assert state_path.read_bytes() == before
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        print(f"Export JSON: exact payload and keyboard download at {width}px")
 
 
 def main():
@@ -118,6 +153,7 @@ def main():
                 page.reload()
                 expect(page.get_by_role("checkbox", name="Título corregido")).not_to_be_checked()
                 expect(page.locator("#task-list time")).to_have_attribute("datetime", original_due)
+                check_export(page, Path(tmp) / "state.json")
                 assert not errors and not remote, (errors, remote)
                 browser.close()
         finally:
