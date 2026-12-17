@@ -69,3 +69,8 @@
 #public-search-form{display:grid;gap:8px}
 #public-search-results{padding-inline-start:24px}
 #public-search-results p{margin:4px 0 14px}
+
+#browser-demo{margin-top:20px;overflow-wrap:anywhere}
+#browser-demo-form{display:grid;gap:8px;margin-bottom:8px}
+#browser-demo-tabs{padding-inline-start:24px}
+#browser-demo-tabs li{margin-block:8px}

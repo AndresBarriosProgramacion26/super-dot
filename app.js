@@ -902,3 +902,65 @@ publicSearchForm.onsubmit=async event=>{
     publicSearchSubmit.disabled=false;
   }
 };
+
+const browserDemoRoot='/api/browser-demo';
+const browserDemoForm=$('browser-demo-form'), browserDemoFixture=$('browser-demo-fixture');
+const browserDemoOpen=$('browser-demo-open'), browserDemoClose=$('browser-demo-close');
+const browserDemoTabs=$('browser-demo-tabs'), browserDemoStatus='browser-demo-status';
+let browserDemoBusy=false, browserDemoState=null;
+
+function updateBrowserDemoControls(){
+  browserDemoFixture.disabled=browserDemoBusy||!browserDemoState?.enabled;
+  browserDemoOpen.disabled=browserDemoFixture.disabled||browserDemoState.tabs.length>=browserDemoState.limit;
+  browserDemoClose.disabled=browserDemoBusy||!browserDemoState?.active;
+  $('browser-demo-refresh').disabled=browserDemoBusy;
+  for(const button of browserDemoTabs.querySelectorAll('button'))button.disabled=browserDemoBusy;
+}
+function renderBrowserDemo(state){
+  browserDemoState=state;
+  const selected=browserDemoFixture.value;
+  browserDemoFixture.replaceChildren(...state.fixtures.map(row=>new Option(row.title,row.id)));
+  if(state.fixtures.some(row=>row.id===selected))browserDemoFixture.value=selected;
+  browserDemoTabs.replaceChildren();
+  for(const tab of state.tabs){
+    const row=document.createElement('li'), button=document.createElement('button');
+    button.type='button';
+    button.textContent='Cerrar pestaña';
+    button.setAttribute('aria-label','Cerrar pestaña '+tab.title+' '+tab.id);
+    button.onclick=()=>browserDemoAction('close-tab',{id:tab.id});
+    row.append(tab.title+' · ID '+tab.id+' ',button);
+    browserDemoTabs.append(row);
+  }
+}
+async function browserDemoAction(action,body){
+  if(browserDemoBusy)return;
+  browserDemoBusy=true;
+  updateBrowserDemoControls();
+  inform(browserDemoStatus,'Comprobando pestañas Demo…');
+  try{
+    const state=action?await call(browserDemoRoot+'/'+action,body):await call(browserDemoRoot);
+    renderBrowserDemo(state);
+    const status=state.active
+      ?'Sesión efímera activa · Pestañas: '+state.tabs.length+' de '+state.limit
+      :'Sin sesión de Chromium.';
+    inform(browserDemoStatus,state.enabled?status:'Navegador Demo desactivado. Configura SUPERDOT_BROWSER_DEMO=1 en el servidor.');
+  }catch(error){
+    inform(browserDemoStatus,error.message,true);
+    try{renderBrowserDemo(await call(browserDemoRoot))}
+    catch{browserDemoState=null;browserDemoTabs.replaceChildren()}
+  }finally{
+    browserDemoBusy=false;
+    updateBrowserDemoControls();
+    if(action){
+      const next=browserDemoTabs.querySelector('button')||browserDemoOpen;
+      (next.disabled?$('browser-demo-refresh'):next).focus();
+    }
+  }
+}
+browserDemoForm.onsubmit=event=>{
+  event.preventDefault();
+  if(!browserDemoOpen.disabled)browserDemoAction('open',{fixture:browserDemoFixture.value});
+};
+browserDemoClose.onclick=()=>browserDemoAction('close-session',{});
+$('browser-demo-refresh').onclick=()=>browserDemoAction();
+browserDemoAction();

@@ -820,6 +820,30 @@ class AppTests(unittest.TestCase):
             self.assertEqual(send("approve", {**body, "scope": draft["scope"]})[0], 409)
             self.assertEqual(self.api(root)[1], {"drafts": [revised]})
 
+    def test_browser_demo_off_by_default_and_validates_explicit_local_actions(self):
+        import sys
+
+        route = "/api/browser-demo"
+        app = self.serve(create_server(0, self.state, {"SUPERDOT_BROWSER_DEMO": "1"}))
+        origin = f"http://127.0.0.1:{app.server_port}"
+        local = {"Origin": origin}
+        self.assertFalse(self.api(route)[1]["enabled"])
+        self.assertFalse(self.api(route, app=app)[1]["active"])
+        self.assertEqual(self.api(route + "/open", {"fixture": "library"}, app=app)[0], 403)
+        self.assertEqual(self.api(route + "/open", {"fixture": "library"},
+                                  {**local, "Sec-Fetch-Site": "cross-site"}, app=app)[0], 403)
+        self.assertEqual(self.api(route + "/open", {"fixture": "file:///tmp/example"},
+                                  local, app=app)[0], 400)
+        self.assertEqual(self.api(route + "/open", {"fixture": "library", "url": "https://example.invalid"},
+                                  local, app=app)[0], 400)
+        with patch.dict(sys.modules, {"playwright.sync_api": None}):
+            status, result = self.api(route + "/open", {"fixture": "library"}, local, app=app)
+            self.assertEqual(status, 400)
+            self.assertIn("Instala Playwright y Chromium", result["error"])
+        self.assertFalse(self.api(route, app=app)[1]["active"])
+        self.assertEqual(self.api(route, app=app)[1]["tabs"], [])
+        self.assertFalse(self.state.exists())
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

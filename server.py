@@ -20,6 +20,12 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
+from browser_demo import BrowserDemo
+
+BROWSER_DEMO_ROOT = "/api/browser-demo"
+BROWSER_DEMO_ROUTES = {BROWSER_DEMO_ROOT + "/" + step for step in ("open", "close-tab", "close-session")}
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -699,10 +705,18 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if temp is not None:
                 temp.unlink(missing_ok=True)
 
+    browser_demo = BrowserDemo(env.get("SUPERDOT_BROWSER_DEMO") == "1",
+                               env.get("SUPERDOT_DEMO_CHROMIUM") or None)
     next_due = None  # None requests a refresh; no pending jobs use datetime.max.
     no_due = datetime.max.replace(tzinfo=timezone.utc)
 
     class LocalServer(ThreadingHTTPServer):
+        def server_close(self):
+            try:
+                super().server_close()
+            finally:
+                browser_demo.shutdown()
+
         last_tick = float("-inf")
 
         def service_actions(self):
@@ -767,6 +781,14 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             path = urlsplit(self.path).path
+            if path == BROWSER_DEMO_ROOT:
+                if (self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
+                        or self.headers.get("Origin") not in {None, "http://" + self.headers["Host"]}):
+                    return self.output({"error": "Abre el navegador Demo desde Super Dot local."}, 403)
+                try:
+                    return self.output(browser_demo.request("list"))
+                except ValueError as exc:
+                    return self.output({"error": str(exc)}, 409)
             if path == CONNECTOR_DRAFT_ROOT:
                 if (self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
                         or self.headers.get("Origin") not in {None, "http://" + self.headers["Host"]}):
@@ -823,12 +845,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | {PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}) and (
+            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | BROWSER_DEMO_ROUTES | {PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}) and (
                 self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE, *BROWSER_DEMO_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -844,6 +866,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in BROWSER_DEMO_ROUTES:
+                    action = route.rsplit("/", 1)[-1]
+                    key = {"open": "fixture", "close-tab": "id"}.get(action)
+                    if set(inp) != ({key} if key else set()):
+                        raise ValueError("Solicitud de navegador Demo inválida.")
+                    return self.output(browser_demo.request(action, inp.get(key)))
                 if route == PUBLIC_SEARCH_ROUTE:
                     return self.output(public_search(inp))
                 if route == PUBLIC_README_ROUTE:

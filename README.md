@@ -178,3 +178,21 @@ evidencia y guardar un borrador. La ficha describe lectura pública sin
 credenciales. El estudio no verifica disponibilidad en vivo y requiere
 revisar la documentación antes de cualquier implementación futura.
 La aprobación local solo registra el alcance simulado.
+
+### Pestañas aisladas de Chromium
+
+Esta función opcional abre páginas ficticias del proyecto en pestañas reales
+de un Chromium sin ventana. El panel muestra el título y el ID de cada
+pestaña y permite cerrarlas o terminar la sesión.
+
+1. Instala Playwright para Python y su Chromium con `python -m playwright install chromium`.
+2. Configura `SUPERDOT_BROWSER_DEMO=1` en el entorno del servidor y reinicia Super Dot.
+   Si administras tu propio Chromium, puedes indicar su binario mediante
+   `SUPERDOT_DEMO_CHROMIUM`.
+3. Elige una página ficticia y pulsa **Abrir pestaña Demo**.
+
+Se ejecuta con el sandbox de Chromium activo y un contexto efímero sin red.
+Solo se sirven las páginas fijas desde memoria. Hay un máximo de tres pestañas.
+Cerrar la última pestaña, cerrar la sesión o detener el servidor libera el
+contexto y el navegador. La función permanece desactivada por defecto y
+Playwright es independiente de las funciones básicas de Super Dot.
