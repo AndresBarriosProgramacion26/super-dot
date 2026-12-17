@@ -88,13 +88,13 @@ function selectHint(){
   $('provider-info').textContent=!p?'':p.id==='demo'?'Modo de prueba local. No genera respuestas con IA.':p.id==='ollama'?'Modelo local: '+p.model:'Proveedor externo: '+p.model+' · revisa las condiciones y posibles cargos.';
 }
 async function taskRequest(path,body){
-  if(taskBusy)return false;taskBusy=true;$('add').disabled=true;renderTasks();
+  if(taskBusy||restoreBusy)return false;taskBusy=true;$('add').disabled=true;renderTasks();
   try{const j=await call(path,body);state.tasks=j.tasks;inform('task-status','Guardado.');return true}
   catch(e){inform('task-status',e.message,true);return false}
   finally{taskBusy=false;$('add').disabled=false;renderTasks()}
 }
 $('chat').addEventListener('submit',async e=>{
-  e.preventDefault();const value=$('message').value.trim();if(!value||$('send').disabled)return;
+  e.preventDefault();const value=$('message').value.trim();if(!value||$('send').disabled||restoreBusy)return;
   $('send').disabled=true;$('provider').disabled=true;inform('chat-status','Procesando…');
   try{const j=await call('/api/chat',{provider:$('provider').value,message:value});state.messages=j.messages;if($('message').value.trim()===value)$('message').value='';renderMessages();inform('chat-status','Respuesta guardada.')}
   catch(err){inform('chat-status',err.message,true)}
@@ -178,3 +178,59 @@ $('reminder-form').addEventListener('submit',async event=>{
 });
 document.addEventListener('visibilitychange',refreshReminders);
 (async function remindersLoop(){await refreshReminders();setTimeout(remindersLoop,5000)})();
+
+
+
+const restoreFile=$('restore-file'), restoreActions=$('restore-actions');
+let restoreVersion=0, restoreDraft=null, restoreBusy=false;
+function clearRestore(){
+  ++restoreVersion;restoreDraft=null;restoreFile.value='';restoreActions.hidden=true;
+}
+restoreFile.addEventListener('change',async()=>{
+  const version=++restoreVersion, selected=restoreFile.files[0];
+  restoreActions.hidden=true;restoreDraft=null;
+  inform('restore-status',selected?'Validando la copia…':'');
+  if(!selected)return;
+  try{
+    if(selected.size>16*1024*1024)throw Error('La copia supera los 16 MB.');
+    let backup;
+    try{backup=JSON.parse(await selected.text());}catch{throw Error('El archivo no es JSON válido.');}
+    if(version!==restoreVersion)return;
+    const preview=await call('/api/restore/preview',{backup});
+    if(version!==restoreVersion)return;
+    restoreDraft={backup,revision:preview.revision};
+    const count=(n,singular)=>n+' '+singular+(n===1?'':'s');
+    const summary=counts=>count(counts.messages,'mensaje')+' y '+count(counts.tasks,'pendiente');
+    inform('restore-status','Copia: '+summary(preview.backup)+'. Datos actuales: '+summary(preview.current)+'. Aún no se ha reemplazado nada.');
+    restoreActions.hidden=false;
+  }catch(e){
+    if(version!==restoreVersion)return;
+    clearRestore();inform('restore-status',e.message+' No se cambió tu lista.',true);
+  }
+});
+$('restore-cancel').onclick=()=>{
+  if(restoreBusy)return;
+  clearRestore();inform('restore-status','Restauración cancelada. Tus datos no cambiaron.');restoreFile.focus();
+};
+$('restore-apply').onclick=async()=>{
+  if(!restoreDraft||restoreBusy)return;
+  if(taskBusy||$('send').disabled){
+    inform('restore-status','Espera a que se guarde la acción en curso y luego vuelve a confirmar.',true);return;
+  }
+  restoreBusy=true;
+  restoreFile.disabled=$('restore-cancel').disabled=$('restore-apply').disabled=true;
+  try{
+    const restored=await call('/api/restore/apply',restoreDraft);
+    state.messages=restored.messages;state.tasks=restored.tasks;
+    if(editor.open)editor.close();
+    renderMessages();renderTasks();
+    clearRestore();
+    inform('restore-status','Copia restaurada. Tus recordatorios no cambiaron.');
+  }catch(e){
+    clearRestore();inform('restore-status',e.message,true);
+  }finally{
+    restoreBusy=false;
+    restoreFile.disabled=$('restore-cancel').disabled=$('restore-apply').disabled=false;
+    restoreFile.focus();
+  }
+};

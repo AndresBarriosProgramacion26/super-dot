@@ -36,5 +36,15 @@
   <h2 id="export-heading">Exportar datos</h2>
   <p id="export-privacy">El JSON incluye el texto de tus conversaciones guardadas y tus pendientes. Puede contener información privada. Guarda el archivo en un lugar seguro y revisa su contenido antes de compartirlo.</p>
   <a href="/api/export" aria-describedby="export-privacy">Descargar JSON</a>
+  <details class="restore">
+    <summary>Restaurar una copia local</summary>
+    <p id="restore-help">La copia reemplaza tus chats y pendientes, no los combina. Los recordatorios se conservan. Si quieres conservar los datos actuales, descarga otra copia antes.</p>
+    <label>Seleccionar copia JSON<input id="restore-file" type="file" accept=".json,application/json" aria-describedby="restore-help"></label>
+    <p id="restore-status" class="status" role="status"></p>
+    <div id="restore-actions" hidden>
+      <button type="button" id="restore-cancel">Cancelar restauración</button>
+      <button type="button" id="restore-apply" aria-describedby="restore-status restore-help">Reemplazar chats y pendientes</button>
+    </div>
+  </details>
 </section>
 <footer>Super Dot <span>·</span> Código abierto <span>·</span> Cada proveedor externo recibe solo su propio historial reciente.</footer></main></body></html>

@@ -35,7 +35,7 @@ Escribe el aviso y su fecha en **Recordatorios locales**. Puedes cancelar uno qu
 
 ## Exportar una copia local
 
-En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las conversaciones y pendientes conservados. No contiene la configuración ni las claves del servidor, pero sí el texto que escribiste y las respuestas guardadas: almacénala en privado y revísala antes de compartirla. Esta versión solo exporta; todavía no restaura copias.
+En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las conversaciones y pendientes conservados. No contiene la configuración ni las claves del servidor, pero sí el texto que escribiste y las respuestas guardadas: almacénala en privado y revísala antes de compartirla. Para recuperarla, abre **Restaurar una copia local**, selecciona el JSON de hasta 16 MB y revisa los conteos. Solo **Reemplazar chats y pendientes** aplica la copia; no combina listas ni cambia recordatorios o proveedores. Si hubo cambios entre la vista previa y la confirmación, vuelve a seleccionar el archivo. Una copia inválida o cancelada no modifica nada.
 
 ## Datos y alcance
 
