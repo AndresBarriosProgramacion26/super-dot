@@ -21,3 +21,9 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: python tests/smoke_ui.py
+      - name: Check isolated Chromium tabs and blocked network requests
+        # Use the runner's system Chrome so Ubuntu's sandbox profile applies.
+        env:
+          CHROMIUM_PATH: /opt/google/chrome/chrome
+          DEBUG: pw:browser
+        run: python tests/smoke_browser_demo.py
