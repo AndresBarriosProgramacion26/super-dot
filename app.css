@@ -28,3 +28,8 @@
 #guide-list{padding:0;list-style:none}
 #guide-list li{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:8px}
 #guide-list li div{display:flex;flex-wrap:wrap;gap:8px}
+
+#demo-write{margin-top:20px}
+#demo-write fieldset{min-width:0}
+#demo-write input,#demo-write textarea{width:100%}
+#demo-details dd{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}

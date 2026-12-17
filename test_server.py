@@ -254,6 +254,42 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.api(guides, proof, app=app)[0], 400)
         self.assertEqual(calls, ["Example/Offline"])
 
+    def test_demo_write_requires_exact_unused_approval(self):
+        base = "/api/demo-write/"
+        draft = {"destination": "Buzón A", "content": "  Nota ficticia\nSegunda línea  "}
+
+        def preview():
+            status, approval = self.api(base + "preview", draft)
+            self.assertEqual(status, 200)
+            self.assertEqual(approval["proposal"], {
+                "tool": "Buzón ficticio", "action": "Enviar nota simulada", **draft,
+            })
+            return approval
+
+        from server import simulate_write
+        with patch("server.simulate_write", wraps=simulate_write) as adapter:
+            cancelled = preview()
+            self.assertEqual(self.api(base + "cancel", cancelled)[0], 200)
+            self.assertEqual(self.api(base + "confirm", cancelled)[0], 409)
+
+            changed = preview()
+            modified = {**changed, "proposal": {**changed["proposal"], "destination": "Buzón B"}}
+            self.assertEqual(self.api(base + "confirm", modified)[0], 409)
+            self.assertEqual(self.api(base + "confirm", changed)[0], 409)
+
+            replaced, approved = preview(), preview()
+            self.assertEqual(self.api(base + "confirm", replaced)[0], 409)
+            adapter.assert_not_called()
+            status, payload = self.api(base + "confirm", approved)
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["receipt"]["status"], "simulated")
+            self.assertEqual(payload["receipt"]["proposal"], approved["proposal"])
+            self.assertTrue(payload["receipt"]["id"])
+            self.assertEqual(self.api(base + "confirm", approved)[0], 409)
+            adapter.assert_called_once_with(approved["proposal"])
+            self.assertFalse(self.state.exists())
+            self.assertEqual(self.calls, [])
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

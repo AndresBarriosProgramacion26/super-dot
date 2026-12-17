@@ -184,6 +184,13 @@ def inspect_github(repository):
         raise RuntimeError("No fue posible comprobar el repositorio en GitHub.") from None
 
 
+DEMO_WRITE_ROUTES = {"/api/demo-write/" + step for step in ("preview", "cancel", "confirm")}
+
+
+def simulate_write(proposal):
+    return {"id": uuid.uuid4().hex, "status": "simulated", "proposal": proposal}
+
+
 def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None, github_inspector=None):
     github_inspector = github_inspector or inspect_github
     clock = clock or (lambda: datetime.now(timezone.utc))
@@ -192,6 +199,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
     public = Path(public or Path(__file__).parent)
     lock = threading.Lock()
     chat_lock = threading.Lock()
+    pending_write = None  # One short-lived preview per local server.
     tool_receipts = {}  # Short-lived proofs of successful reads; never persisted.
 
     def load():
@@ -323,7 +331,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", "/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove", *RESTORE_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", "/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove", *RESTORE_ROUTES, *DEMO_WRITE_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -339,6 +347,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in DEMO_WRITE_ROUTES:
+                    return self.demo_write(route, inp)
                 if route in {"/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove"}:
                     return self.tool_action(route, inp)
                 if route in RESTORE_ROUTES:
@@ -420,6 +430,31 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 return self.output({"error": str(exc)}, 400)
             except (OSError, KeyError, TypeError):
                 return self.output({"error": "No fue posible guardar o leer tus datos locales."}, 500)
+
+        def demo_write(self, route, inp):
+            nonlocal pending_write
+            if route == "/api/demo-write/preview":
+                destination, content = inp.get("destination"), inp.get("content")
+                if (not isinstance(destination, str) or not destination.strip() or len(destination) > 120
+                        or not isinstance(content, str) or not content.strip() or len(content) > 2000):
+                    raise ValueError("Indica un destino de hasta 120 caracteres y un texto de hasta 2.000.")
+                proposal = {"tool": "Buzón ficticio", "action": "Enviar nota simulada",
+                            "destination": destination, "content": content}
+                token = uuid.uuid4().hex
+                with lock:
+                    pending_write = (token, proposal, time.monotonic() + 300)
+                return self.output({"token": token, "proposal": proposal})
+
+            with lock:
+                approval = pending_write
+                matches = approval is not None and approval[0] == inp.get("token")
+                if matches:
+                    pending_write = None
+            if route == "/api/demo-write/cancel":
+                return self.output({"status": "cancelled"})
+            if not matches or time.monotonic() >= approval[2] or inp.get("proposal") != approval[1]:
+                return self.output({"error": "La vista previa cambió, caducó o ya se usó. Genera otra."}, 409)
+            return self.output({"receipt": simulate_write(approval[1])})
 
         def tool_action(self, route, request):
             if route == "/api/tools/github":

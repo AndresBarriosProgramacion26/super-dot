@@ -4,7 +4,7 @@ let providers=[], state={messages:[],tasks:[]}, taskBusy=false;
 async function call(path,body){
   const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   let j;try{j=await r.json()}catch{throw Error('El servidor no respondió correctamente.')}
-  if(!r.ok)throw Error(j.error||'No se pudo completar la acción.');return j;
+  if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la acción.'),{status:r.status});return j;
 }
 function inform(id,value,error=false){const el=$(id);el.textContent=value;el.toggleAttribute('data-error',error);}
 function renderMessages(){
@@ -297,3 +297,81 @@ rememberButton.onclick=()=>{
   try{renderGuides((await call('/api/tool-guides')).guides)}
   catch(e){inform('guide-status',e.message,true)}
 })();
+
+const demoForm=$('demo-write-form'), demoInputs=$('demo-write-inputs');
+const demoReview=$('demo-review'), demoDestination=$('demo-destination');
+const demoContent=$('demo-content'), demoStatus='demo-write-status';
+const demoHeading=$('demo-review-heading'), demoActions=$('demo-review-actions');
+let demoApproval=null, demoBusy=false;
+
+demoForm.onsubmit=async event=>{
+  event.preventDefault();
+  if(demoBusy||demoApproval)return;
+  const draft={destination:demoDestination.value,content:demoContent.value};
+  demoBusy=true;
+  demoInputs.disabled=true;
+  inform(demoStatus,'');
+  try{
+    demoApproval=await call('/api/demo-write/preview',draft);
+    const details=$('demo-details');
+    details.replaceChildren();
+    for(const [label,key] of Object.entries({
+      Herramienta:'tool',Destino:'destination',Acción:'action',Texto:'content'
+    })){
+      const term=document.createElement('dt'), value=document.createElement('dd');
+      term.textContent=label;
+      value.textContent=demoApproval.proposal[key];
+      details.append(term,value);
+    }
+    demoHeading.textContent='Vista previa de la acción';
+    demoActions.hidden=false;
+    demoReview.hidden=false;
+    demoHeading.focus();
+  }catch(error){
+    demoInputs.disabled=false;
+    demoDestination.focus();
+    inform(demoStatus,error.message,true);
+  }finally{
+    demoBusy=false;
+  }
+};
+
+async function finishDemoWrite(step,keepDraft=false){
+  if(demoBusy||!demoApproval)return;
+  demoBusy=true;
+  const buttons=Array.from(demoReview.querySelectorAll('button'));
+  buttons.forEach(button=>button.disabled=true);
+  try{
+    const result=await call('/api/demo-write/'+step,demoApproval);
+    demoApproval=null;
+    demoReview.hidden=step!=='confirm';
+    demoActions.hidden=true;
+    demoInputs.disabled=false;
+    if(!keepDraft)demoForm.reset();
+    if(step==='confirm'){
+      demoHeading.textContent='Recibo de la acción simulada';
+      demoHeading.focus();
+      inform(demoStatus,'Recibo simulado '+result.receipt.id+'. No se envió nada.');
+    }else{
+      demoDestination.focus();
+      inform(demoStatus,keepDraft?'Edita la nota y genera otra vista previa.':'Simulación cancelada.');
+    }
+  }catch(error){
+    inform(demoStatus,error.message,true);
+    if(error.status===409){
+      demoApproval=null;
+      demoReview.hidden=true;
+      demoActions.hidden=true;
+      demoInputs.disabled=false;
+      demoDestination.focus();
+    }else{
+      demoHeading.focus();
+    }
+  }finally{
+    buttons.forEach(button=>button.disabled=false);
+    demoBusy=false;
+  }
+}
+$('demo-confirm').onclick=()=>finishDemoWrite('confirm');
+$('demo-edit').onclick=()=>finishDemoWrite('cancel',true);
+$('demo-cancel').onclick=()=>finishDemoWrite('cancel');
