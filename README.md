@@ -155,3 +155,16 @@ Consulta la licencia antes de reutilizar su contenido.
 **Ejemplo local de Pulso QA** ofrece una guía breve fijada a partir del
 [README público de Pulso QA](https://github.com/AndresBarriosProgramacion26/pulso-qa#readme).
 Abrir el ejemplo no consulta GitHub.
+
+### Búsqueda de fuentes públicas
+
+**Buscar fuentes públicas** consulta Wikipedia o Wikivoyage en español.
+Cada búsqueda envía únicamente la consulta a la fuente seleccionada y muestra
+hasta cinco resultados con título, extracto en texto y un enlace por ID
+de página. El resultado queda en la vista y no se guarda ni se envía a la IA.
+La cobertura se limita a esas fuentes. Demo usa ejemplos ficticios en local,
+por ejemplo al buscar `jardín`.
+
+La consulta admite de 2 a 100 caracteres. Cada respuesta se acota a 64 KiB,
+con un timeout de 5 segundos de socket y sin seguir redirecciones.
+[Referencia oficial de MediaWiki Search pages](https://www.mediawiki.org/wiki/API:REST_API/Reference#Search_pages).

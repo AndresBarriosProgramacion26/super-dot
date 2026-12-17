@@ -64,3 +64,8 @@
 #public-readme-form{display:grid;gap:8px}
 #public-readme-text{max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 #pulso-qa-example{margin-top:12px}
+
+#public-search{margin-top:20px;overflow-wrap:anywhere}
+#public-search-form{display:grid;gap:8px}
+#public-search-results{padding-inline-start:24px}
+#public-search-results p{margin:4px 0 14px}
