@@ -631,6 +631,44 @@ class AppTests(unittest.TestCase):
             self.assertFalse(self.state.exists())
             self.assertNotIn("example/privado", json.dumps(self.api("/api/export", app=app)[1]))
 
+    def test_connector_drafts_bind_demo_approval_to_revision_and_scope(self):
+        root = "/api/connector-drafts"
+        origin = f"http://127.0.0.1:{self.app.server_port}"
+        headers = {"Origin": origin}
+        def send(action, data):
+            return self.api(root + "/" + action, data, headers)
+
+        def review(draft, **details):
+            return {"id": draft["id"], "revision": draft["revision"], **details}
+
+        with patch("server.build_opener", side_effect=AssertionError("unexpected network")):
+            self.assertEqual(self.api(root + "/create", {"reference": "Agenda Demo"})[0], 403)
+            for source in ("https://docs.agenda-demo.example.evil.invalid/v1/conector",
+                           "https://docs.agenda-demo.example/v1/conector?x=1", "https://otro.invalid", "Discord"):
+                self.assertEqual(send("create", {"reference": source}), (200, {"verification": "unverified"}))
+            self.assertFalse(self.state.exists())
+            self.assertEqual(self.api(root)[1], {"drafts": []})
+            a = send("create", {"reference": "Agenda Demo"})[1]["draft"]
+            b = send("create", {"reference": "https://docs.agenda-demo.example/v1/conector"})[1]["draft"]
+            self.assertNotEqual(a["id"], b["id"])
+            self.assertEqual(a["manifest"]["source"]["version"], 1)
+            self.assertEqual(send("approve", review(a, scope=["check_availability"]))[0], 400)
+            self.assertEqual(send("edit", review(a, scope=["write_events"]))[0], 400)
+            self.assertEqual(send("edit", review(a, scope=["list_events", "list_events"]))[0], 400)
+            approved = send("approve", review(a, scope=a["scope"]))[1]["draft"]
+            self.assertEqual(approved["status"], "approved_demo")
+            changed = send("edit", review(approved, scope=["check_availability"]))[1]["draft"]
+            self.assertEqual(changed["status"], "draft")
+            self.assertEqual(send("approve", review(approved, scope=approved["scope"]))[0], 409)
+            self.assertEqual(send("approve", review(changed, scope=approved["scope"]))[0], 400)
+            approved = send("approve", review(changed, scope=changed["scope"]))[1]["draft"]
+            revoked = send("revoke", review(approved))[1]["draft"]
+            self.assertEqual(revoked["status"], "revoked")
+            self.assertEqual(send("approve", review(revoked, scope=revoked["scope"]))[0], 400)
+            fresh = self.serve(create_server(0, self.state, {}))
+            self.assertEqual(self.api(root, app=fresh)[1], {"drafts": [revoked, b]})
+            self.assertNotIn("connector_drafts", self.api("/api/export")[1])
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

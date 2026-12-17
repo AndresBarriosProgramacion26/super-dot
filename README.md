@@ -127,3 +127,18 @@ elementos de cada listado. Filtra cuentas de organizaciones y de otros dueños.
 La consulta pública de metadatos sigue disponible sin cuenta. La lectura pública
 de archivos se reserva para otra entrega. El código público está sujeto a su
 licencia. Analizarlo para preparar sugerencias no instala ni ejecuta código.
+
+### Borradores declarativos de conectores
+
+El catálogo local contiene la especificación ficticia **Agenda Demo v1**.
+Busca por el nombre o por la referencia exacta
+`https://docs.agenda-demo.example/v1/conector`. La referencia identifica la
+fuente y el catálogo funciona sin consultarla por red. Declara el dominio
+ficticio `api.agenda-demo.example`, dos operaciones rutinarias y sus permisos
+propuestos: listar eventos (`events:read`) y consultar disponibilidad
+(`availability:read`). Las escrituras y el acceso a cuentas reales quedan fuera.
+
+Cada borrador tiene ID y revisión propios. Guarda las actividades elegidas,
+revisa el alcance y confirma la simulación. Guardar una edición vuelve a dejar
+el borrador sin aprobar. Puedes consultar el estado guardado y revocar una
+aprobación. La decisión queda registrada localmente y no activa un conector.

@@ -106,6 +106,37 @@
   <p id="discord-status" class="status" role="status"></p>
   <dl id="discord-result"></dl>
 </section>
+<section class="card" id="connector-drafts" aria-labelledby="connector-drafts-heading">
+  <h2 id="connector-drafts-heading">Borradores de conectores</h2>
+  <p>Busca por nombre o URL exacta en el catálogo local. La aprobación de Agenda Demo solo registra una decisión simulada.</p>
+  <form id="connector-find" autocomplete="off">
+    <label for="connector-reference">Nombre o URL de documentación</label>
+    <input id="connector-reference" maxlength="240" placeholder="Agenda Demo" required>
+    <button type="submit">Buscar y crear borrador</button>
+  </form>
+  <details>
+    <summary>Documentación ficticia de Agenda Demo, versión 1</summary>
+    <p>Fuente registrada: <code>https://docs.agenda-demo.example/v1/conector</code>. Dominio propuesto: <code>api.agenda-demo.example</code>. Ambos son ejemplos.</p>
+    <ul>
+      <li>Listar eventos ficticios requiere <code>events:read</code>.</li>
+      <li>Consultar disponibilidad ficticia requiere <code>availability:read</code>.</li>
+    </ul>
+    <p>Crear eventos, modificar calendarios y acceder a datos de cuentas reales quedan fuera de la demo. Revocar retira la aprobación simulada del borrador.</p>
+  </details>
+  <label for="connector-selection">Borrador guardado</label>
+  <select id="connector-selection"><option value="">Seleccionar borrador</option></select>
+  <button id="connector-refresh" type="button">Actualizar estado</button>
+  <div id="connector-review" hidden>
+    <h3 id="connector-review-title" tabindex="-1"></h3>
+    <p id="connector-state"></p>
+    <p id="connector-source"></p>
+    <fieldset id="connector-activities"></fieldset>
+    <button id="connector-save" type="button">Guardar actividades</button>
+    <button id="connector-approve" type="button">Confirmar actividades simuladas</button>
+    <button id="connector-revoke" type="button">Revocar aprobación simulada</button>
+  </div>
+  <p id="connector-feedback" class="status" role="status"></p>
+</section>
 <section class="card" aria-labelledby="export-heading">
   <h2 id="export-heading">Exportar datos</h2>
   <p id="export-privacy">El JSON incluye el texto de tus conversaciones guardadas y tus pendientes. Puede contener información privada. Guarda el archivo en un lugar seguro y revisa su contenido antes de compartirlo.</p>
