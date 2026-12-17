@@ -22,7 +22,9 @@ def main():
                 browser = playwright.chromium.launch(
                     **({"executable_path": executable} if executable else {})
                 )
-                page = browser.new_page(viewport={"width": 390, "height": 844})
+                page = browser.new_page(
+                    viewport={"width": 390, "height": 844}, timezone_id="America/New_York"
+                )
                 errors, remote = [], []
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
 
@@ -50,15 +52,72 @@ def main():
                 page.locator("#add").press("Enter")
                 task = page.get_by_role("checkbox", name="Ensayo local")
                 expect(task).not_to_be_checked()
+                task_id = task.get_attribute("id")
+                assert task_id and task_id.startswith("task-")
                 task.press("Space")
                 expect(task).to_be_checked()
                 expect(page.locator("#count")).to_have_text("0 abiertas")
                 page.reload()
+                expect(task).to_have_attribute("id", task_id)
                 expect(task).to_be_checked()
                 expect(page.locator("#messages .user")).to_have_text(probe)
                 for width in (390, 1280):
                     page.set_viewport_size({"width": width, "height": 844})
+                    edit = page.get_by_role("button", name="Editar ")
+                    title = page.locator("#edit-title")
+                    due = page.locator("#edit-due")
+                    edit.press("Enter")
+                    expect(title).to_be_focused()
+                    old = title.input_value()
+                    title.fill("Descartar")
+                    if width == 390:
+                        title.press("Escape")
+                    else:
+                        page.locator("#cancel-edit").press("Enter")
+                    expect(edit).to_be_focused()
+                    page.reload()
+                    edit.press("Enter")
+                    expect(title).to_have_value(old)
+                    title.fill(f"Ensayo {width}")
+                    if width == 390:
+                        due.fill("2030-02-01T14:30")
+                    else:
+                        expect(due).to_have_value("2030-02-01T14:30")
+                        page.locator("#clear-date").press("Enter")
+                    title.press("Enter")
+                    expect(edit).to_be_focused()
+                    page.reload()
+                    updated = page.get_by_role("checkbox", name=f"Ensayo {width}")
+                    expect(updated).to_have_attribute("id", task_id)
+                    expect(updated).to_be_checked()
+                    expect(page.locator("#task-list time")).to_have_count(int(width == 390))
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                # 01:30 occurs twice on this date. Seed the second occurrence.
+                original_due = "2030-11-03T06:30:00Z"
+                response = page.request.post(url + "/api/tasks", data={
+                    "title": "Cambio de hora", "due": original_due,
+                })
+                assert response.ok
+                page.reload()
+                page.get_by_role("button", name="Editar Cambio de hora").press("Enter")
+                expect(due).to_have_value("2030-11-03T01:30")
+                title.fill("Título corregido")
+                before = (Path(tmp) / "state.json").read_bytes()
+                page.route("**/api/tasks/edit", lambda route: route.fulfill(
+                    status=503, json={"error": "No se pudo guardar."}
+                ), times=1)
+                title.press("Enter")
+                expect(page.locator("#edit-status")).to_have_text("No se pudo guardar.")
+                expect(title).to_be_focused()
+                expect(title).to_have_value("Título corregido")
+                expect(due).to_have_value("2030-11-03T01:30")
+                assert (Path(tmp) / "state.json").read_bytes() == before
+
+                title.press("Enter")
+                expect(page.get_by_role("button", name="Editar Título corregido")).to_be_focused()
+                page.reload()
+                expect(page.get_by_role("checkbox", name="Título corregido")).not_to_be_checked()
+                expect(page.locator("#task-list time")).to_have_attribute("datetime", original_due)
                 assert not errors and not remote, (errors, remote)
                 browser.close()
         finally:

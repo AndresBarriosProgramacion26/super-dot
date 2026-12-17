@@ -25,6 +25,10 @@ En Bash, por ejemplo, `SUPERDOT_OLLAMA_MODEL="nombre-del-modelo-local" python3 s
 
 Las claves deben quedarse en el entorno del servidor. No las pongas en el código, no las envíes por chat y no uses las contraseñas o cookies de tu navegador. Iniciar sesión con correo en el portal de un proveedor no equivale a conectar su API. Esta versión no implementa OAuth. [ChatGPT Plus y la API de OpenAI se facturan por separado](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). No se activa ningún proveedor externo por defecto.
 
+## Editar un pendiente
+
+En **Mis pendientes**, elige **Editar** junto a la tarea. Puedes cambiar el título o la fecha y hora, o usar **Quitar fecha**. **Guardar** conserva el estado de completado; **Cancelar** o **Esc** dejan el pendiente como estaba. Los cambios quedan en el mismo archivo local.
+
 ## Datos y alcance
 
 - Cada proveedor recibe solo sus mensajes recientes. Ninguno recibe tus pendientes. No se cambia de proveedor automáticamente.

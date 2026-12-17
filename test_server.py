@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -67,6 +68,39 @@ class AppTests(unittest.TestCase):
         except HTTPError as e:
             with e:
                 return e.code, json.loads(e.read())
+
+    def test_edit_preserves_metadata_and_rejects_invalid_changes(self):
+        task = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]
+        data = self.api("/api/tasks/toggle", {"id": task["id"]})[1]
+        original = data["tasks"][0]
+        original["created"] = "2025-01-01T00:00:00Z"
+        self.state.write_text(json.dumps(data), encoding="utf-8")
+        path = "/api/tasks/edit"
+        body = {"id": task["id"], "title": " Cambio ", "due": "2030-01-01T12:00:00Z"}
+        before = self.state.read_bytes()
+        for invalid in ({"title": "  "}, {"title": "x"*121}, {"due": "mal"}, {"id": "ausente"}):
+            self.assertEqual(self.api(path, {**body, **invalid})[0], 400)
+            self.assertEqual(self.state.read_bytes(), before)
+        for due in (body["due"], ""):
+            status, result = self.api(path, {**body, "due": due, "done": False, "created": ""})
+            self.assertEqual(status, 200)
+            self.assertEqual(result["tasks"], [{**original, "title": "Cambio", "due": due}])
+            self.assertEqual(json.loads(self.state.read_bytes()), result)
+
+    def test_edit_and_toggle_preserve_both_updates(self):
+        original = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]
+        barrier = threading.Barrier(2)
+
+        def submit(path, body):
+            barrier.wait(timeout=3)
+            return self.api(path, {"id": original["id"], **body})[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            edit = pool.submit(submit, "/api/tasks/edit", {"title": "Cambio"})
+            toggle = pool.submit(submit, "/api/tasks/toggle", {})
+            self.assertEqual((edit.result(), toggle.result()), (200, 200))
+        self.assertEqual(json.loads(self.state.read_bytes())["tasks"],
+                         [{**original, "title": "Cambio", "done": True}])
 
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])

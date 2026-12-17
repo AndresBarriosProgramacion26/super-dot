@@ -7,4 +7,17 @@
 <form id="chat" class="chat-form"><label for="message" class="sr">Mensaje</label><textarea id="message" rows="2" maxlength="2000" placeholder="¿Qué quieres resolver hoy?" required></textarea><button id="send" disabled>Enviar <span aria-hidden="true">↑</span></button></form><p id="chat-status" class="status" role="status"></p></section>
 <section class="card tasks"><div class="cardhead"><div><p class="eyebrow">02 / SEGUIMIENTO</p><h2>Mis pendientes</h2></div><span id="count" class="pill">0 abiertas</span></div>
 <form id="tasks"><label for="title">Nuevo pendiente</label><input id="title" maxlength="120" placeholder="Ej. Probar la demo en Kali" required><label for="due">Fecha y hora (opcional)</label><input id="due" type="datetime-local"><button id="add" disabled>Añadir pendiente</button></form><p class="status" id="task-status" role="status"></p><ul id="task-list" class="task-list"></ul></section></div>
+<dialog id="editor" class="card" aria-labelledby="edit-heading">
+  <form id="edit-form">
+    <h2 id="edit-heading">Editar pendiente</h2>
+    <label for="edit-title">Título</label>
+    <input id="edit-title" maxlength="120" required autofocus>
+    <label for="edit-due">Fecha y hora (opcional)</label>
+    <input id="edit-due" type="datetime-local" step="any">
+    <button type="button" id="clear-date">Quitar fecha</button>
+    <button type="submit" id="save-edit">Guardar</button>
+    <button type="button" id="cancel-edit">Cancelar</button>
+    <p id="edit-status" role="alert"></p>
+  </form>
+</dialog>
 <footer>Super Dot <span>·</span> Código abierto <span>·</span> Cada proveedor externo recibe solo su propio historial reciente.</footer></main></body></html>

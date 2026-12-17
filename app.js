@@ -13,6 +13,57 @@ function renderMessages(){
   for(const msg of state.messages.filter(m=>m.provider===$("provider").value)){const p=document.createElement('p');p.className=msg.role==='user'?'user':'assistant';p.textContent=msg.content;log.append(p)}
   log.scrollTop=log.scrollHeight;
 }
+const editor=$('editor'), editTitle=$('edit-title'), editDue=$('edit-due');
+let originalDue='', originalLocalDue='';
+function openEditor(task){
+  editor.dataset.id=task.id;
+  editTitle.value=task.title;
+  editDue.value='';
+  if(task.due){
+    const date=new Date(task.due);
+    if(!Number.isNaN(date.getTime())){
+      editDue.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,-1);
+    }
+  }
+  originalDue=task.due||'';
+  originalLocalDue=editDue.value;
+  inform('edit-status','');
+  editor.showModal();
+  editTitle.select();
+}
+$('clear-date').onclick=()=>{
+  editDue.value='';
+  originalLocalDue=null;
+  editDue.focus();
+};
+$('cancel-edit').onclick=()=>editor.close();
+editor.oncancel=e=>{if(taskBusy)e.preventDefault()};
+editor.onclose=()=>$('edit-'+editor.dataset.id)?.focus();
+$('edit-form').onsubmit=async e=>{
+  e.preventDefault();
+  if(taskBusy)return;
+  const title=editTitle.value.trim(), id=editor.dataset.id;
+  if(!title){
+    inform('edit-status','Escribe un título.',true);
+    editTitle.focus();
+    return;
+  }
+  // A repeated local hour can correspond to two different UTC instants.
+  let due=originalDue;
+  if(editDue.value!==originalLocalDue){
+    due=editDue.value?new Date(editDue.value).toISOString():'';
+  }
+  inform('edit-status','');
+  const controls=Array.from(e.currentTarget.elements);
+  controls.forEach(el=>el.disabled=true);
+  const saved=await taskRequest('/api/tasks/edit',{id,title,due});
+  controls.forEach(el=>el.disabled=false);
+  if(saved)editor.close();
+  else{
+    inform('edit-status',$('task-status').textContent,true);
+    editTitle.focus();
+  }
+};
 function renderTasks(){
   $('count').textContent=state.tasks.filter(task=>!task.done).length+' abiertas';
   const list=$('task-list');list.replaceChildren();
@@ -22,7 +73,14 @@ function renderTasks(){
     label.htmlFor=check.id;label.className=task.done?'done':'';label.textContent=task.title;
     if(task.due){const t=document.createElement('time'),d=new Date(task.due);t.dateTime=task.due;t.textContent=Number.isNaN(d.getTime())?task.due:d.toLocaleString('es-CO');label.append(t)}
     check.addEventListener('change',()=>taskRequest('/api/tasks/toggle',{id:task.id}));
-    li.append(check,label);list.append(li);
+    const edit=document.createElement('button');
+    edit.type='button';
+    edit.id='edit-'+task.id;
+    edit.textContent='Editar';
+    edit.setAttribute('aria-label','Editar '+task.title);
+    edit.disabled=taskBusy;
+    edit.onclick=()=>openEditor(task);
+    li.append(check,label,edit);list.append(li);
   }
 }
 function selectHint(){
