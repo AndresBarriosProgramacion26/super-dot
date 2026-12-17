@@ -552,7 +552,80 @@ $('catalog-filter').onchange=filterCatalog;
 const accountStart=$('github-account-start'), accountPoll=$('github-account-poll');
 const accountDisconnect=$('github-account-disconnect'), accountStatus='github-account-status';
 let accountBusy=false, accountTimer, expiryTimer;
+const accessLoad=$('github-access-load'), accessInstalls=$('github-installations');
+const accessRepos=$('github-owned'), accessHeading=$('github-owned-heading');
+const accessStatus='github-access-status';
+let accessConnected=false, accessBusy=false, accessGeneration=0;
+function renderAccess(account){
+  const connected=account.status==='connected';
+  if(!connected){
+    accessGeneration++;
+    accessInstalls.replaceChildren();
+    accessRepos.replaceChildren();
+    accessHeading.hidden=true;
+    inform(accessStatus,'Conecta tu cuenta de GitHub para consultar.');
+  }else if(!accessConnected){
+    inform(accessStatus,'Selecciona Consultar instalaciones personales.');
+  }
+  accessConnected=connected;
+  updateAccessButtons();
+}
+function updateAccessButtons(){
+  accessLoad.disabled=!accessConnected||accessBusy;
+  for(const button of accessInstalls.querySelectorAll('button'))button.disabled=accessLoad.disabled;
+}
+async function loadGitHubAccess(installation){
+  if(!accessConnected||accessBusy)return;
+  const generation=accessGeneration;
+  accessBusy=true;
+  if(!installation)accessInstalls.replaceChildren();
+  accessRepos.replaceChildren();
+  accessHeading.hidden=true;
+  updateAccessButtons();
+  inform(accessStatus,'Consultando GitHub…');
+  try{
+    const result=installation
+      ?await call('/api/github-account/repositories',{installation_id:installation.id})
+      :await call('/api/github-account/installations',{});
+    if(generation!==accessGeneration)return;
+    const limit=result.truncated?' Hay más resultados fuera de la primera página.':'';
+    if(installation){
+      for(const repo of result.repositories){
+        const item=document.createElement('li');
+        const visibility={public:'público',private:'privado',internal:'interno'}[repo.visibility];
+        item.textContent=repo.name+' · '+visibility;
+        accessRepos.append(item);
+      }
+      accessHeading.textContent='Repositorios de la instalación '+installation.id;
+      accessHeading.hidden=false;
+      accessHeading.focus();
+      inform(accessStatus,(result.repositories.length?'Repositorios propios encontrados.':'No hay repositorios propios disponibles en esta página.')+limit);
+    }else{
+      for(const row of result.installations){
+        const item=document.createElement('li'), button=document.createElement('button');
+        const scope=row.selection==='all'?'todos':'seleccionados';
+        button.type='button';
+        button.textContent='Consultar repositorios de la instalación '+row.id;
+        button.onclick=()=>loadGitHubAccess(row);
+        item.append(row.account+' · Personal activa · '+scope+' ',button);
+        accessInstalls.append(item);
+      }
+      inform(accessStatus,(result.installations.length?'Instalaciones personales activas.':'No hay instalaciones personales activas en esta página.')+limit);
+    }
+  }catch(error){
+    if(generation===accessGeneration)inform(accessStatus,error.message,true);
+  }finally{
+    accessBusy=false;
+    updateAccessButtons();
+    if(generation===accessGeneration&&!installation){
+      (accessInstalls.querySelector('button')||accessLoad).focus();
+    }
+  }
+}
+accessLoad.onclick=()=>loadGitHubAccess();
+
 function renderAccount(account){
+  renderAccess(account);
   clearTimeout(accountTimer);
   clearTimeout(expiryTimer);
   if(account.expires_in>0){
@@ -586,6 +659,7 @@ function renderAccount(account){
 async function accountAction(action){
   if(accountBusy)return;
   accountBusy=true;
+  if(action==='disconnect')renderAccess({status:'disconnected'});
   for(const button of [accountStart,accountPoll,accountDisconnect])button.disabled=true;
   try{
     const account=action?await call('/api/github-account/'+action,{}):await call('/api/github-account');

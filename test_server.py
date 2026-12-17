@@ -551,6 +551,86 @@ class AppTests(unittest.TestCase):
             self.assertFalse(self.state.exists())
             self.assertNotIn("github", json.dumps(self.api("/api/export", app=app)[1]))
 
+    def test_github_access_only_active_personal_installations_and_owned_repositories(self):
+        from server import GITHUB_DEVICE_URL, GITHUB_TOKEN_URL, GITHUB_IDENTITY_URL, GITHUB_INSTALLATIONS_URL
+        user = {"id": 10, "login": "example", "type": "User"}
+        owner = {"id": 11, "login": "other", "type": "User"}
+        token = "fake_access_token_only"
+        now = [100]
+        calls = []
+        installation_rows = [
+            {"id": number, "account": account, "repository_selection": selection, "suspended_at": suspended}
+            for number, account, selection, suspended in [
+                (1, user, "all", None), (2, user, "selected", None),
+                (3, {**user, "type": "Organization"}, "all", None), (4, owner, "all", None),
+                (5, user, "all", "date"),
+            ]
+        ]
+        def github(url, form=None, token=None):
+            calls.append((url, token))
+            if url == GITHUB_DEVICE_URL:
+                return {"device_code": "mock_device_code", "user_code": "TEST-1234", "interval": 1, "expires_in": 20}
+            if url == GITHUB_TOKEN_URL:
+                return {"access_token": "fake_access_token_only", "token_type": "bearer", "expires_in": 5}
+            if url == GITHUB_IDENTITY_URL:
+                return user
+            if url == GITHUB_INSTALLATIONS_URL + "?per_page=25&page=1":
+                return {"total_count": 30, "installations": installation_rows}
+            if url == GITHUB_INSTALLATIONS_URL + "/1/repositories?per_page=25&page=1":
+                return {"total_count": 4, "repositories": [
+                    {"full_name": "example/privado", "visibility": "private", "owner": user, "other": token},
+                    {"full_name": "example/publico", "visibility": "public", "owner": user},
+                    {"full_name": "other/ajeno", "visibility": "public", "owner": owner},
+                    {"full_name": "other/invalido", "visibility": "private", "owner": user},
+                ]}
+            raise AssertionError(url)
+
+        app = self.serve(create_server(0, self.state, {"SUPERDOT_GITHUB_APP_CLIENT_ID": "SyntheticRead123"},
+                                       account_clock=lambda: now[0]))
+        prefix = "/api/github-account"
+        headers = {"Origin": f"http://127.0.0.1:{app.server_port}"}
+        def action(name, body=None):
+            code, payload = self.api(prefix + "/" + name, body or {}, headers, app=app)
+            self.assertNotIn(token, json.dumps(payload))
+            return code, payload
+
+        with patch("server.github_account_request", side_effect=github):
+            self.assertEqual(self.api(prefix, app=app)[1]["status"], "disconnected")
+            self.assertEqual(action("installations")[0], 400)
+            self.assertEqual(calls, [])
+            action("start")
+            now[0] += 1
+            action("poll")
+            count = len(calls)
+            self.assertEqual(self.api(prefix + "/installations", {}, app=app)[0], 403)
+            for value in ("1/../2", True, 0, 1 << 53):
+                self.assertEqual(action("repositories", {"installation_id": value})[0], 400)
+            self.assertEqual(len(calls), count)
+            status, data = action("installations")
+            self.assertEqual(status, 200)
+            self.assertEqual([(row["id"], row["selection"]) for row in data["installations"]],
+                             [(1, "all"), (2, "selected")])
+            self.assertTrue(data["truncated"])
+            for value in (3, 4, 5, 999):
+                self.assertEqual(action("repositories", {"installation_id": value})[0], 400)
+            self.assertFalse(any("/repositories?" in url for url, _ in calls))
+            self.assertEqual(action("repositories", {"installation_id": 1}), (200, {
+                "repositories": [{"name": "example/privado", "visibility": "private"},
+                                 {"name": "example/publico", "visibility": "public"}], "truncated": False,
+            }))
+            with patch("server.github_account_request", side_effect=ValueError("GitHub no pudo completar la solicitud.")):
+                self.assertEqual(action("installations")[0], 400)
+            self.assertTrue(all(key == token for _, key in calls[2:]))
+            now[0] += 5
+            count = len(calls)
+            self.assertEqual(action("installations")[0], 400)
+            self.assertEqual(self.api(prefix, app=app)[1]["status"], "expired")
+            action("disconnect")
+            self.assertEqual(action("repositories", {"installation_id": 1})[0], 400)
+            self.assertEqual(len(calls), count)
+            self.assertFalse(self.state.exists())
+            self.assertNotIn("example/privado", json.dumps(self.api("/api/export", app=app)[1]))
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

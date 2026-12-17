@@ -222,6 +222,22 @@ def read_discord_channel(channel_id, token):
 
 
 GITHUB_DEVICE_ROUTES = {"/api/github-account/" + action for action in ("start", "poll", "disconnect")}
+GITHUB_READ_ROUTES = {"/api/github-account/installations", "/api/github-account/repositories"}
+GITHUB_INSTALLATIONS_URL = "https://api.github.com/user/installations"
+GITHUB_PAGE_SIZE = 25
+
+
+def valid_github_id(value):
+    return type(value) is int and 0 < value <= (1 << 53) - 1
+
+
+def github_first_page(data, key):
+    rows, total = data.get(key), data.get("total_count")
+    if (not isinstance(rows, list) or len(rows) > GITHUB_PAGE_SIZE
+            or type(total) is not int or total < len(rows)
+            or not all(isinstance(row, dict) for row in rows)):
+        raise ValueError("GitHub devolvió un listado inesperado.")
+    return rows, total > len(rows)
 GITHUB_DEVICE_URL = "https://github.com/login/device/code"
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_IDENTITY_URL = "https://api.github.com/user"
@@ -338,7 +354,61 @@ class GitHubAccount:
                 or token in login or session["device_code"] in login
                 or (github_secret(data.get("refresh_token")) and data["refresh_token"] in login)):
             raise ValueError()
-        self.session = {"status": "connected", "login": login, "token": token, "expires": expires}
+        self.session = {"status": "connected", "login": login, "token": token, "expires": expires,
+                        "user_id": identity.get("id")}
+
+    def read_access(self, installation_id=None):
+        with self.lock:
+            self._require_connected()
+            session = self.session
+            if not valid_github_id(session["user_id"]):
+                raise ValueError("GitHub no devolvió un ID de cuenta verificable. Vuelve a conectar.")
+            suffix = f"?per_page={GITHUB_PAGE_SIZE}&page=1"
+            data = github_account_request(GITHUB_INSTALLATIONS_URL + suffix, token=session["token"])
+            self._require_connected()
+            rows, truncated = github_first_page(data, "installations")
+            installations = []
+            for row in rows:
+                account = row.get("account")
+                if not isinstance(account, dict) or account.get("type") != "User":
+                    continue
+                if not self._owns(account):
+                    continue
+                selection = row.get("repository_selection")
+                if (not valid_github_id(row.get("id")) or "suspended_at" not in row
+                        or row["suspended_at"] is not None or selection not in ("all", "selected")):
+                    continue
+                installations.append({"id": row["id"], "account": session["login"], "type": "User",
+                                      "selection": selection, "status": "active"})
+            if installation_id is None:
+                return {"installations": installations, "truncated": truncated}
+            if not any(row["id"] == installation_id for row in installations):
+                raise ValueError("La instalación no es personal, activa y accesible en la primera página.")
+            data = github_account_request(
+                f"{GITHUB_INSTALLATIONS_URL}/{installation_id}/repositories{suffix}", token=session["token"]
+            )
+            self._require_connected()
+            rows, truncated = github_first_page(data, "repositories")
+            repositories = []
+            for row in rows:
+                if not self._owns(row.get("owner")):
+                    continue
+                name = validate_repository(row.get("full_name"))
+                visibility = row.get("visibility")
+                if (name.split("/")[0].lower() != session["login"].lower()
+                        or visibility not in ("public", "private", "internal") or session["token"] in name):
+                    continue
+                repositories.append({"name": name, "visibility": visibility})
+            return {"repositories": repositories, "truncated": truncated}
+
+    def _require_connected(self):
+        if self._snapshot()["status"] != "connected":
+            raise ValueError("Conecta una cuenta vigente de GitHub antes de consultar.")
+
+    def _owns(self, account):
+        return (isinstance(account, dict) and valid_github_id(account.get("id"))
+                and account["id"] == self.session["user_id"] and isinstance(account.get("login"), str)
+                and account["login"].lower() == self.session["login"].lower())
 
 
 GITHUB_TOOL = "github.repo.inspect.v1"
@@ -569,12 +639,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route in GITHUB_DEVICE_ROUTES and (
+            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES) and (
                 self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -590,6 +660,14 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in GITHUB_READ_ROUTES:
+                    if route.endswith("/repositories"):
+                        if set(inp) != {"installation_id"} or not valid_github_id(inp["installation_id"]):
+                            raise ValueError("ID de instalación inválido.")
+                        return self.output(github_account.read_access(inp["installation_id"]))
+                    if inp:
+                        raise ValueError("La consulta no acepta datos adicionales.")
+                    return self.output(github_account.read_access())
                 if route in GITHUB_DEVICE_ROUTES:
                     if inp:
                         raise ValueError("La acción no acepta datos adicionales.")

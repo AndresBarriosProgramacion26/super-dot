@@ -101,7 +101,7 @@ remota se gestiona en la configuración de GitHub.
 
 1. Catálogo local con capacidades, requisitos y estado.
 2. Autorización oficial de una GitHub App mediante código de dispositivo.
-3. Lectura autorizada. La identidad es el primer paso. Las instalaciones autorizadas quedan pendientes.
+3. Lectura autorizada de identidad, instalaciones personales activas y repositorios propios visibles para la GitHub App.
 4. Desconexión local y caducidad de la sesión.
 5. Identidad de Discord mediante OAuth oficial con el alcance `identify`.
 6. Revisión de permisos e instalación oficial del bot como paso separado de la identidad de Discord.
@@ -114,3 +114,16 @@ Los puntos 5–10 son trabajo futuro. Para Discord se prevén OAuth y un bot
 oficial, sin copiar sesiones ni automatizar cuentas personales. Los borradores
 tratan las páginas como datos y requieren revisión antes de cualquier
 activación, instalación, acceso a credenciales o ejecución.
+
+### Repositorios propios
+
+En **Repositorios propios autorizados**, consulta las instalaciones y elige una
+para ver los repositorios visibles. Puedes elegir todos tus repositorios o
+repositorios seleccionados al instalar la GitHub App en GitHub. Autorizar tu
+identidad y configurar la instalación son pasos separados. Super Dot muestra la
+selección devuelta por GitHub y solo incluye la primera página de hasta 25
+elementos de cada listado. Filtra cuentas de organizaciones y de otros dueños.
+
+La consulta pública de metadatos sigue disponible sin cuenta. La lectura pública
+de archivos se reserva para otra entrega. El código público está sujeto a su
+licencia. Analizarlo para preparar sugerencias no instala ni ejecuta código.

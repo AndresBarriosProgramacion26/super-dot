@@ -57,6 +57,16 @@
   <button id="github-account-disconnect" type="button" hidden>Desconectar de Super Dot</button>
   <p>Desconectar elimina el acceso local. Puedes retirar la autorización en GitHub desde la configuración de tu cuenta.</p>
 </section>
+<section class="card" id="github-access" aria-labelledby="github-access-heading">
+  <h2 id="github-access-heading">Repositorios propios autorizados</h2>
+  <p>Conectar tu cuenta verifica tu identidad. La instalación de la GitHub App determina si puede ver todos tus repositorios o solo los seleccionados. Aquí se muestran instalaciones personales activas y repositorios de tu cuenta.</p>
+  <p>Se consulta una página de hasta 25 elementos por listado, antes de filtrar.</p>
+  <button id="github-access-load" type="button" disabled>Consultar instalaciones personales</button>
+  <p id="github-access-status" class="status" role="status">Conecta tu cuenta de GitHub para consultar.</p>
+  <ul id="github-installations"></ul>
+  <h3 id="github-owned-heading" tabindex="-1" hidden>Repositorios de la instalación</h3>
+  <ul id="github-owned"></ul>
+</section>
 <section class="card" aria-labelledby="tools-heading">
   <h2 id="tools-heading">Herramientas y guías</h2>
   <p id="github-help">Solo lectura. Al pulsar Consultar se envía a la API pública de GitHub únicamente el identificador del repositorio. No necesita token ni modifica GitHub.</p>
