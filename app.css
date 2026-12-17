@@ -59,3 +59,8 @@
 #connector-find,#connector-activities{display:grid;gap:8px;margin-block:12px;min-width:0}
 #connector-drafts details,#connector-review{margin-block:12px}
 #connector-review button{margin-bottom:6px}
+
+#public-readme{margin-top:20px}
+#public-readme-form{display:grid;gap:8px}
+#public-readme-text{max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#pulso-qa-example{margin-top:12px}

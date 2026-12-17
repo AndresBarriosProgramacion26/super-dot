@@ -142,3 +142,16 @@ Cada borrador tiene ID y revisión propios. Guarda las actividades elegidas,
 revisa el alcance y confirma la simulación. Guardar una edición vuelve a dejar
 el borrador sin aprobar. Puedes consultar el estado guardado y revocar una
 aprobación. La decisión queda registrada localmente y no activa un conector.
+
+### Leer un README público
+
+Usa **Leer un README público de GitHub** con `propietario/repositorio` o
+`https://github.com/propietario/repositorio`. El servidor llama al endpoint
+público de README sin credenciales, rechaza redirecciones y limita la respuesta
+a 64 KiB. La vista muestra hasta 8.000 caracteres de texto UTF-8 y un enlace
+a la fuente. No guarda el documento en el historial ni lo envía al modelo.
+Consulta la licencia antes de reutilizar su contenido.
+
+**Ejemplo local de Pulso QA** ofrece una guía breve fijada a partir del
+[README público de Pulso QA](https://github.com/AndresBarriosProgramacion26/pulso-qa#readme).
+Abrir el ejemplo no consulta GitHub.

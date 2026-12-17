@@ -669,6 +669,57 @@ class AppTests(unittest.TestCase):
             self.assertEqual(self.api(root, app=fresh)[1], {"drafts": [revoked, b]})
             self.assertNotIn("connector_drafts", self.api("/api/export")[1])
 
+    def test_public_readme_transport_accepts_only_canonical_refs_and_bounds_text(self):
+        requests = []
+        fixture = '<script>no ejecutar</script>\n' + 'x' * 8000
+
+        class ReadmeStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get("Authorization"), self.headers.get("Cookie"),
+                                 self.headers.get("Accept")))
+                if self.path.endswith("/redirect/readme"):
+                    self.send_response(302)
+                    self.send_header("Location", "/never-follow")
+                    self.end_headers()
+                    return
+                if self.path.endswith("/large/readme"):
+                    self.send_response(200)
+                    self.send_header("Content-Length", "65537")
+                    self.end_headers()
+                    return
+                self.send_response(404 if self.path.endswith("/missing/readme") else 200)
+                self.end_headers()
+                self.wfile.write(b"\xff" if self.path.endswith("/binary/readme") else fixture.encode())
+
+            def log_message(self, *_):
+                pass
+
+        stub = self.serve(ThreadingHTTPServer(("127.0.0.1", 0), ReadmeStub))
+        route = "/api/tools/github-readme"
+        origin = f"http://127.0.0.1:{self.app.server_port}"
+        def fetch(repository):
+            return self.api(route, {"repository": repository}, {"Origin": origin})
+
+        with patch("server.PUBLIC_README_BASE", f"http://127.0.0.1:{stub.server_port}/repos/"):
+            self.assertEqual(self.api(route, {"repository": "Example/Repo"})[0], 403)
+            self.assertEqual(self.api(route, {"repository": "Example/Repo"},
+                                      {"Origin": origin, "Sec-Fetch-Site": "cross-site"})[0], 403)
+            for ref in ("http://github.com/Example/Repo", "https://github.com.invalid/Example/Repo",
+                        "https://github.com@localhost/Example/Repo", "https://github.com:443/Example/Repo",
+                        "https://github.com/Example/Repo/blob/main/README.md", "Example/%2e%2e",
+                        "Example/..", "Example/Repo?secret=x", "Example/Repo#readme"):
+                self.assertEqual(fetch(ref)[0], 400)
+            self.assertEqual(requests, [])
+            for ref in ("Example/Repo", "https://github.com/Example/Repo"):
+                self.assertEqual(fetch(ref), (200, {"source": "https://github.com/Example/Repo#readme",
+                                                    "text": fixture[:8000], "truncated": True}))
+            for repo in ("redirect", "large", "missing", "binary"):
+                self.assertEqual(fetch("Example/" + repo)[0], 502)
+            self.assertEqual([row[0] for row in requests], ["/repos/Example/Repo/readme"]*2 +
+                             ["/repos/Example/" + name + "/readme" for name in ("redirect", "large", "missing", "binary")])
+            self.assertTrue(all(row[1:] == (None, None, "application/vnd.github.raw+json") for row in requests))
+            self.assertFalse(self.state.exists())
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):
