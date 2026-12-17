@@ -435,6 +435,58 @@ def check_public_search(browser, url, watch_page):
             print(f"Public search: keyboard, Demo offline, isolated error and literal result at {width}px")
 
 
+def check_task_conflict(browser, url, state_path, watch_page):
+    for width in (390, 1280):
+        first, second = [browser.new_page(viewport={"width": width, "height": 844},
+                                         timezone_id="America/Bogota") for _ in range(2)]
+        for page in (first, second):
+            watch_page(page)
+        title = f"Pendiente simultáneo {width}"
+        first.goto(url)
+        expect(first.locator("#provider")).to_have_value("demo")
+        first.get_by_label("Nuevo pendiente").fill(title)
+        first.locator("#add").press("Enter")
+        checkbox = first.get_by_role("checkbox", name=title, exact=True)
+        expect(checkbox).to_be_visible()
+        task_id = checkbox.get_attribute("id")
+        second.goto(url)
+        expect(second.locator("#provider")).to_have_value("demo")
+        for page, suffix, date in ((first, "Guardado", "2030-04-01T09:30"),
+                                   (second, "Borrador", "2030-04-02T09:30")):
+            page.get_by_role("button", name="Editar "+title, exact=True).press("Enter")
+            expect(page.locator("#edit-title")).to_be_focused()
+            page.locator("#edit-title").fill(f"{suffix} {width}")
+            page.locator("#edit-due").fill(date)
+        first.locator("#save-edit").press("Enter")
+        expect(first.locator("#editor")).to_be_hidden()
+        before = (state_path.read_bytes(), state_path.stat().st_mtime_ns)
+        with second.expect_response(lambda result: result.url.endswith("/api/tasks/edit")) as response:
+            second.locator("#save-edit").press("Enter")
+        assert response.value.status == 409
+        review = second.get_by_role("button", name="Consultar versión guardada")
+        expect(review).to_be_focused()
+        expect(second.locator("#save-edit")).to_be_disabled()
+        expect(second.locator("#edit-title")).to_have_value(f"Borrador {width}")
+        expect(second.locator("#edit-due")).to_have_value("2030-04-02T09:30")
+        assert (state_path.read_bytes(), state_path.stat().st_mtime_ns) == before
+        review.press("Enter")
+        expect(second.locator("#edit-saved-version")).to_contain_text(f"Guardado {width}")
+        expect(second.locator("#edit-saved-version")).to_be_focused()
+        saved_task = first.locator("#"+task_id)
+        saved_task.press("Space")
+        expect(saved_task).to_be_checked()
+        second.get_by_role("button", name="Reintentar con mi borrador").press("Enter")
+        expect(second.locator("#editor")).to_be_hidden()
+        second.reload()
+        expect(second.locator("#"+task_id)).to_be_checked()
+        expect(second.locator("#"+task_id+" + label")).to_contain_text(f"Borrador {width}")
+        expect(second.locator("#"+task_id+" + label time")).to_have_attribute("datetime", "2030-04-02T14:30:00.000Z")
+        assert second.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        first.close()
+        second.close()
+        print(f"Task conflict: two tabs, keyboard, no write on 409 and safe retry at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -629,6 +681,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_task_conflict(browser, url, state_path, watch_page)
                 check_public_search(browser, url, watch_page)
                 check_public_readme(browser, url, watch_page)
                 check_connector_drafts(browser, url, watch_page)
