@@ -1,2 +1,42 @@
-# super-dot
-Asistente personal local en español con varios proveedores de IA, historial y pendientes. Licencia MIT.
+# Super Dot
+
+Asistente personal de código abierto, en español y pensado para uso individual. Con una sola interfaz puedes cambiar de IA, continuar la conversación de cada proveedor y guardar pendientes con fecha opcional.
+
+## Primer arranque
+
+Con Python 3.11 o superior, sin instalar paquetes de Python:
+
+```sh
+python3 server.py
+```
+
+En Windows también puedes usar `py -3 server.py`. Abre **http://127.0.0.1:8765** en el mismo equipo. El modo Demo no pide claves ni usa IA; permite probar el chat y los pendientes. El historial y los pendientes se guardan en disco. No expongas el servidor a Internet: no tiene cuentas multiusuario.
+
+## Proveedores
+
+| Opción | Variables de entorno antes de arrancar | Cómo funciona |
+|---|---|---|
+| Demo | Ninguna | Local, gratis y sin IA. |
+| Ollama | `SUPERDOT_OLLAMA_MODEL` | Usa un modelo ya disponible en tu [Ollama local](https://docs.ollama.com/api/chat). No requiere una clave ni una API en la nube. |
+| Gemini | `SUPERDOT_GEMINI_MODEL`, `SUPERDOT_GEMINI_KEY` | Usa la [API oficial de Google](https://ai.google.dev/gemini-api/docs/openai). Consulta [qué modelos tienen nivel gratis](https://ai.google.dev/gemini-api/docs/pricing) y los límites de tu cuenta antes de usarla. |
+| API compatible | `SUPERDOT_API_MODEL`, `SUPERDOT_API_BASE_URL`, `SUPERDOT_API_KEY` | Usando una API que implemente `/chat/completions`, por ejemplo la [API de OpenAI](https://platform.openai.com/docs/api-reference/chat/create), con URL base `https://api.openai.com/v1`. |
+
+En Bash, por ejemplo, `SUPERDOT_OLLAMA_MODEL="nombre-del-modelo-local" python3 server.py`. En PowerShell, establece la variable con `$env:SUPERDOT_OLLAMA_MODEL = "nombre-del-modelo-local"` y luego ejecuta `py -3 server.py`. Puedes activar los tres proveedores a la vez y elegirlos en pantalla.
+
+Las claves deben quedarse en el entorno del servidor. No las pongas en el código, no las envíes por chat y no uses las contraseñas o cookies de tu navegador. Iniciar sesión con correo en el portal de un proveedor no equivale a conectar su API. Esta versión no implementa OAuth. [ChatGPT Plus y la API de OpenAI se facturan por separado](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). No se activa ningún proveedor externo por defecto.
+
+## Datos y alcance
+
+- Cada proveedor recibe solo sus mensajes recientes. Ninguno recibe tus pendientes. No se cambia de proveedor automáticamente.
+- Se conservan hasta 200 mensajes en total y 500 pendientes. El archivo local `superdot-data/state.json` no se cifra; haz copia si lo necesitas y no lo subas a Git. `SUPERDOT_STATE_PATH` permite cambiar su ubicación y `SUPERDOT_PORT` cambia el puerto.
+- Las fechas son referencias visibles en el tablero: no envían notificaciones en segundo plano. La app no usa el correo, no ejecuta comandos y no actúa por fuera del chat. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
+- El servidor solo acepta conexiones de la propia máquina. Para conectarlo desde otro equipo haría falta añadir autenticación y un despliegue seguro antes de abrir el acceso.
+
+## Verificar
+
+```sh
+python3 -m unittest -v
+node --check app.js  # opcional, si tienes Node.js
+```
+
+La suite no necesita cuentas ni hace cargos: simula las APIs y verifica persistencia, privacidad y errores. Licencia [MIT](LICENSE).

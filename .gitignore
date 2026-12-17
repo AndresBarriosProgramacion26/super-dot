@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.superdot*
+data/
+*.db
+*.sqlite*
+state.json
+superdot-data/

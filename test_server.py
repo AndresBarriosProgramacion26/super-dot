@@ -1,0 +1,132 @@
+import json
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from server import create_server, infer, providers
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name) / "state.json"
+        self.calls = []
+        calls = self.calls
+
+        class Fake(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                calls.append((self.path, self.headers.get("Authorization"), body))
+                model_msg = {"content": "Respuesta de prueba"}
+                response = {"message": model_msg} if self.path == "/api/chat" else {"choices": [{"message": model_msg}]}
+                data = json.dumps(response).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_):
+                pass
+
+        stub = self.serve(ThreadingHTTPServer(("127.0.0.1", 0), Fake))
+        u = f"http://127.0.0.1:{stub.server_port}"
+        self.env = {
+            "SUPERDOT_OLLAMA_MODEL": "mock-local",
+            "SUPERDOT_OLLAMA_BASE_URL": u,
+            "SUPERDOT_API_MODEL": "mock-cloud",
+            "SUPERDOT_API_BASE_URL": u + "/v1",
+            "SUPERDOT_API_KEY": "test-secret",
+        }
+        self.app = self.serve(create_server(0, self.state, self.env))
+
+    def serve(self, app):
+        worker = threading.Thread(target=app.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        worker.start()
+        self.addCleanup(app.server_close)
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(app.shutdown)
+        return app
+
+    def api(self, path, body=None, headers=None, app=None):
+        opts = headers or {}
+        data = None
+        if body is not None:
+            opts = {"Content-Type": "application/json", **opts}
+            data = json.dumps(body).encode()
+        req = Request(f"http://127.0.0.1:{(app or self.app).server_port}" + path, data, opts)
+        try:
+            with urlopen(req, timeout=3) as response:
+                payload = response.read()
+                return response.status, json.loads(payload) if response.headers.get_content_type() == "application/json" else payload
+        except HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read())
+
+    def test_home_and_assets(self):
+        self.assertIn(b"Super Dot", self.api("/")[1])
+        for path in ("/app.js", "/app.css"):
+            self.assertEqual(self.api(path)[0], 200)
+        self.assertEqual(self.api("/server.py")[0], 404)
+
+    def test_demo_persists_after_new_server_instance(self):
+        result = self.api("/api/chat", {"provider": "demo", "message": "Hola"})
+        self.assertEqual(result[0], 200)
+        self.assertEqual(self.calls, [])
+        self.assertIn("Modo demo", result[1]["messages"][-1]["content"])
+        new = self.serve(create_server(0, self.state, self.env))
+        self.assertEqual(self.api("/api/state", app=new)[1], result[1])
+
+    def test_tasks_create_validate_toggle_and_persist(self):
+        route = "/api/tasks"
+        self.assertEqual(self.api(route, {"title": "Tarea", "due": "por inventar"})[0], 400)
+        result = self.api(route, {"title": " Tarea ", "due": "2026-12-18T10:00:00.000Z"})
+        task, = result[1]["tasks"]
+        self.assertEqual(task["title"], "Tarea")
+        self.assertFalse(task["done"])
+        self.assertEqual(self.api(route + "/toggle", {"id": task["id"]})[0], 200)
+        self.assertTrue(self.api("/api/state")[1]["tasks"][0]["done"])
+
+    def test_local_and_api_isolate_history_and_guard_credentials(self):
+        self.api("/api/chat", {"provider": "demo", "message": "historial demo"})
+        self.api("/api/chat", {"provider": "ollama", "message": "solo local"})
+        self.api("/api/chat", {"provider": "api", "message": "a la API"})
+        self.api("/api/chat", {"provider": "api", "message": "segundo"})
+        local, remote, followup = self.calls
+        self.assertEqual(local[0:2], ("/api/chat", None))
+        self.assertEqual(local[2]["messages"], [{"role": "user", "content": "solo local"}])
+        self.assertEqual(remote[0:2], ("/v1/chat/completions", "Bearer test-secret"))
+        self.assertEqual(remote[2]["messages"], [{"role": "user", "content": "a la API"}])
+        self.assertEqual(len(followup[2]["messages"]), 3)
+        self.assertNotIn("test-secret", self.state.read_text())
+        self.assertNotIn("test-secret", json.dumps(self.api("/api/config")[1]))
+
+    def test_foreign_origin_and_host_rejected(self):
+        self.assertEqual(self.api("/api/state", headers={"Origin": "https://other.invalid"})[0], 403)
+        self.assertEqual(self.api("/api/state", headers={"Host": "other.invalid"})[0], 403)
+
+    def test_errors_do_not_echo_secret_or_save_draft(self):
+        self.assertEqual(self.api("/api/chat", {"provider": "gemini", "message": "No configurado"})[0], 400)
+        self.env["SUPERDOT_API_BASE_URL"] = "http://other.invalid"
+        self.assertEqual(self.api("/api/chat", {"provider": "api", "message": "No enviado"})[0], 502)
+        self.assertEqual(self.api("/api/state")[1]["messages"], [])
+
+    def test_gemini_official_endpoint_and_bearer(self):
+        env = {"SUPERDOT_GEMINI_MODEL": "gemini-test", "SUPERDOT_GEMINI_KEY": "fake-key"}
+        self.assertTrue(next(p for p in providers(env) if p["id"] == "gemini")["enabled"])
+        with patch("server.build_opener") as builder:
+            open_conn = builder.return_value.open
+            open_conn.return_value.__enter__.return_value.read.return_value = b'{"choices":[{"message":{"content":"hola"}}]}'
+            self.assertEqual(infer("gemini", [{"role": "user", "content": "hola"}], env), "hola")
+            req = open_conn.call_args.args[0]
+            self.assertEqual(req.full_url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+            self.assertEqual(req.get_header("Authorization"), "Bearer fake-key")
+
+
+if __name__ == "__main__":
+    unittest.main()

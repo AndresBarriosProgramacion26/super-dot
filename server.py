@@ -1,0 +1,213 @@
+"""Super Dot: asistente personal local sin dependencias externas."""
+import json
+import mimetypes
+import os
+import tempfile
+import threading
+import uuid
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def providers(env):
+    return [
+        dict(id="demo", label="Demo sin API", enabled=True, model="Reglas locales"),
+        dict(id="ollama", label="Ollama", enabled=bool(env.get("SUPERDOT_OLLAMA_MODEL")), model=env.get("SUPERDOT_OLLAMA_MODEL", "")),
+        dict(id="gemini", label="Gemini", enabled=all(env.get(k) for k in ("SUPERDOT_GEMINI_MODEL", "SUPERDOT_GEMINI_KEY")), model=env.get("SUPERDOT_GEMINI_MODEL", "")),
+        dict(id="api", label="API compatible con OpenAI", enabled=all(env.get(k) for k in ("SUPERDOT_API_MODEL", "SUPERDOT_API_BASE_URL", "SUPERDOT_API_KEY")), model=env.get("SUPERDOT_API_MODEL", "")),
+    ]
+
+
+def infer(provider, history, env):
+    if provider == "demo":
+        return "Modo demo: tu mensaje quedó guardado. No se usó un modelo de IA. Para usar uno, configura Ollama o una API compatible."
+    chosen = next((p for p in providers(env) if p["id"] == provider and p["enabled"]), None)
+    if not chosen:
+        raise ValueError("El proveedor no está configurado.")
+    ollama = provider == "ollama"
+    if ollama:
+        base = env.get("SUPERDOT_OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+    elif provider == "gemini":
+        base = "https://generativelanguage.googleapis.com/v1beta/openai"
+    else:
+        base = env["SUPERDOT_API_BASE_URL"]
+    target = urlsplit(base)
+    loopback = target.hostname in ("localhost", "127.0.0.1", "::1")
+    if (target.scheme not in ("http", "https") or not target.hostname or target.username is not None or target.password is not None or target.query or target.fragment or (target.scheme == "http" and not loopback) or (ollama and not loopback)):
+        raise RuntimeError("URL de proveedor inválida.")
+    path = "/api/chat" if ollama else "/chat/completions"
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if not ollama:
+        headers["Authorization"] = "Bearer " + env["SUPERDOT_GEMINI_KEY" if provider == "gemini" else "SUPERDOT_API_KEY"]
+    messages = [{key: row[key] for key in ("role", "content")} for row in history[-20:]]
+    req = Request(base.rstrip("/") + path, json.dumps({"model": chosen["model"], "messages": messages, "stream": False}).encode(), headers=headers)
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(req, timeout=25) as response:
+            raw = response.read(1_048_577)
+        if len(raw) > 1_048_576:
+            raise ValueError()
+        body = json.loads(raw)
+        result = body["message"]["content"] if ollama else body["choices"][0]["message"]["content"]
+        if not isinstance(result, str) or not result.strip():
+            raise ValueError()
+        return result[:12000]
+    except Exception as exc:
+        raise RuntimeError("El proveedor no respondió con contenido válido. Revisa la configuración y vuelve a intentar.") from exc
+
+
+def create_server(port=8765, state_path=None, env=None, public=None):
+    env = os.environ if env is None else env
+    state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
+    public = Path(public or Path(__file__).parent)
+    lock = threading.Lock()
+    chat_lock = threading.Lock()
+
+    def load():
+        try:
+            return json.loads(state_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"provider": "demo", "messages": [], "tasks": []}
+
+    def save(data):
+        state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=state_path.parent, mode="w", encoding="utf-8", delete=False) as f:
+                temp = Path(f.name)
+                json.dump(data, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, state_path)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def send(self, body, kind, status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def output(self, data, status=200):
+            self.send(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", status)
+
+        def authorize(self):
+            names = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+            origin = self.headers.get("Origin")
+            if self.headers.get("Host") not in names or (origin is not None and origin not in {f"http://{n}" for n in names}):
+                self.output({"error": "Origen o servidor no permitido."}, 403)
+                return False
+            return True
+
+        def do_GET(self):
+            if not self.authorize():
+                return
+            path = urlsplit(self.path).path
+            if path == "/api/config":
+                return self.output({"providers": providers(env)})
+            if path == "/api/state":
+                try:
+                    with lock:
+                        data = load()
+                    return self.output(data)
+                except (OSError, ValueError):
+                    return self.output({"error": "No fue posible leer tus datos locales."}, 500)
+            files = {"/": "index.html", "/app.js": "app.js", "/app.css": "app.css"}
+            if path in files and (public / files[path]).is_file():
+                asset = public / files[path]
+                kind = "text/javascript" if asset.suffix == ".js" else mimetypes.guess_type(asset)[0]
+                return self.send(asset.read_bytes(), kind + "; charset=utf-8")
+            return self.output({"error": "No encontrado."}, 404)
+
+        def do_POST(self):
+            if not self.authorize():
+                return
+            route = urlsplit(self.path).path
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle"}:
+                return self.output({"error": "No encontrado."}, 404)
+            try:
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError()
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 65536:
+                    raise ValueError()
+                self.connection.settimeout(10)
+                inp = json.loads(self.rfile.read(size))
+                if not isinstance(inp, dict):
+                    raise ValueError()
+            except (ValueError, UnicodeError, TimeoutError):
+                return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
+            try:
+                if route == "/api/chat":
+                    provider, msg = inp.get("provider"), inp.get("message")
+                    if not isinstance(msg, str) or not msg.strip() or len(msg) > 2000:
+                        raise ValueError("Escribe un mensaje de 1 a 2.000 caracteres.")
+                    item = {"provider": provider, "role": "user", "content": msg.strip()}
+                    with chat_lock:
+                        with lock:
+                            history = [row for row in load()["messages"] if row.get("provider") == provider]
+                        answer = infer(provider, history[-18:] + [item], env)
+                        with lock:
+                            data = load()
+                            reply = {"provider": provider, "role": "assistant", "content": answer}
+                            data.update(provider=provider, messages=(data["messages"] + [item, reply])[-200:])
+                            save(data)
+                    return self.output(data)
+                with lock:
+                    data = load()
+                    if route == "/api/tasks":
+                        title, due = inp.get("title"), inp.get("due", "")
+                        if not isinstance(title, str) or not title.strip() or len(title) > 120:
+                            raise ValueError("Escribe un título de 1 a 120 caracteres.")
+                        if not isinstance(due, str) or len(due) > 35:
+                            raise ValueError("Fecha no válida.")
+                        if due:
+                            try:
+                                if not due.endswith("Z") or "T" not in due:
+                                    raise ValueError()
+                                datetime.fromisoformat(due.removesuffix("Z") + "+00:00")
+                            except ValueError:
+                                raise ValueError("Usa una fecha válida.") from None
+                        if len(data["tasks"]) >= 500:
+                            raise ValueError("Ya hay 500 pendientes.")
+                        data["tasks"].append({"id": uuid.uuid4().hex, "title": title.strip(), "due": due, "done": False})
+                    else:
+                        task = next((t for t in data["tasks"] if t["id"] == inp.get("id")), None)
+                        if task is None:
+                            raise ValueError("No se encontró el pendiente.")
+                        task["done"] = not task["done"]
+                    save(data)
+                return self.output(data)
+            except RuntimeError as exc:
+                return self.output({"error": str(exc)}, 502)
+            except ValueError as exc:
+                return self.output({"error": str(exc)}, 400)
+            except (OSError, KeyError, TypeError):
+                return self.output({"error": "No fue posible guardar o leer tus datos locales."}, 500)
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+if __name__ == "__main__":
+    with create_server(port=int(os.getenv("SUPERDOT_PORT", "8765"))) as server:
+        print(f"Super Dot listo: http://127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
