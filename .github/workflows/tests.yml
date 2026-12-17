@@ -21,3 +21,5 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: python tests/smoke_ui.py
+      - name: Check isolated Chromium tabs and blocked network requests
+        run: python tests/smoke_browser_demo.py
