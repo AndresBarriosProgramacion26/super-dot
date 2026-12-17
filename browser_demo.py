@@ -11,6 +11,7 @@ FIXTURES = {
 }
 FIXTURE_ORIGIN = "https://super-dot-demo.invalid/"
 MAX_TABS = 3
+STARTUP_TIMEOUT = 20000
 NAVIGATION_TIMEOUT = 5000
 CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -114,7 +115,7 @@ class BrowserDemo:
                                if name in os.environ}
                 self._browser = self._playwright.chromium.launch(
                     executable_path=self.executable, headless=True, chromium_sandbox=True,
-                    timeout=NAVIGATION_TIMEOUT, env=browser_env,
+                    timeout=STARTUP_TIMEOUT, env=browser_env,
                     args=["--host-resolver-rules=MAP * ~NOTFOUND", "--no-proxy-server"],
                 )
                 self._context = self._browser.new_context(
