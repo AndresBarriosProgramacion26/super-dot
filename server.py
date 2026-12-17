@@ -11,6 +11,7 @@ import time
 import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -469,6 +470,86 @@ def validate_repository(value):
     return value
 
 
+PUBLIC_SEARCH_ROUTE = "/api/tools/public-search"
+PUBLIC_SEARCH_SOURCES = {
+    "wikipedia": ("Wikipedia en español", "https://es.wikipedia.org"),
+    "wikivoyage": ("Wikivoyage en español", "https://es.wikivoyage.org"),
+}
+SEARCH_MAX_RESULTS = 5
+SEARCH_MAX_BYTES = 65536
+SEARCH_DEMO = (
+    {"title": "Jardín de las nubes (ficticio)", "excerpt": "Mirador imaginario con un sendero entre helechos."},
+    {"title": "Biblioteca del río (ficticia)", "excerpt": "Archivo imaginario de mapas y relatos de viaje."},
+)
+
+
+class SearchExcerpt(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def mediawiki_search(host, query):
+    url = host + "/w/rest.php/v1/search/page?" + urlencode({"q": query, "limit": SEARCH_MAX_RESULTS})
+    request = Request(url, headers={
+        "Accept": "application/json",
+        "User-Agent": "SuperDot/1.0 (https://github.com/AndresBarriosProgramacion26/super-dot)",
+    })
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(request, timeout=5) as response:
+            raw = response.read(SEARCH_MAX_BYTES + 1)
+        if len(raw) > SEARCH_MAX_BYTES:
+            raise ValueError()
+        data = json.loads(raw)
+        pages = data.get("pages") if isinstance(data, dict) else None
+        if not isinstance(pages, list) or len(pages) > SEARCH_MAX_RESULTS:
+            raise ValueError()
+        results = []
+        for page in pages:
+            if not isinstance(page, dict):
+                raise ValueError()
+            page_id, title, excerpt = (page.get(key) for key in ("id", "title", "excerpt"))
+            if (type(page_id) is not int or not 0 < page_id <= 2**53 - 1
+                    or not isinstance(title, str) or not title.strip() or len(title) > 300
+                    or not title.isprintable() or not isinstance(excerpt, str) or len(excerpt) > 8000):
+                raise ValueError()
+            parser = SearchExcerpt()
+            parser.feed(excerpt)
+            parser.close()
+            plain = " ".join("".join(parser.parts).split())
+            short = plain if len(plain) <= 480 else plain[:479] + "…"
+            results.append({"title": title, "excerpt": short or "La fuente no devolvió un extracto.",
+                            "url": f"{host}/?curid={page_id}"})
+        return results
+    except HTTPError as exc:
+        with exc:
+            if exc.code in (403, 429):
+                raise RuntimeError("La fuente rechazó o limitó la búsqueda. Intenta más tarde.") from None
+            raise RuntimeError("La fuente no pudo responder a la búsqueda.") from None
+    except (OSError, HTTPException, ValueError, RecursionError):
+        raise RuntimeError("No se pudo leer una respuesta válida de la fuente.") from None
+
+
+def public_search(request):
+    query, source = request.get("query"), request.get("source")
+    if (set(request) != {"query", "source"} or not isinstance(query, str)
+            or not 2 <= len(query.strip()) <= 100 or len(query) > 100 or not query.isprintable()):
+        raise ValueError("Escribe una consulta de 2 a 100 caracteres.")
+    query = query.strip()
+    if source == "demo":
+        words = query.casefold().split()
+        results = [{**row, "url": None} for row in SEARCH_DEMO
+                   if all(word in (row["title"] + " " + row["excerpt"]).casefold() for word in words)]
+        return {"source": "Demo local", "results": results}
+    if not isinstance(source, str) or source not in PUBLIC_SEARCH_SOURCES:
+        raise ValueError("Elige una fuente del catálogo.")
+    label, host = PUBLIC_SEARCH_SOURCES[source]
+    return {"source": label, "results": mediawiki_search(host, query)}
+
+
 PUBLIC_README_ROUTE = "/api/tools/github-readme"
 PUBLIC_README_BASE = "https://api.github.com/repos/"
 README_MAX_BYTES = 65536
@@ -715,12 +796,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | {PUBLIC_README_ROUTE}) and (
+            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | {PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}) and (
                 self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -736,6 +817,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route == PUBLIC_SEARCH_ROUTE:
+                    return self.output(public_search(inp))
                 if route == PUBLIC_README_ROUTE:
                     if set(inp) != {"repository"}:
                         raise ValueError("Indica solo el repositorio público.")

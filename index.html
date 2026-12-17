@@ -82,6 +82,23 @@
   <p id="guide-status" class="status" role="status"></p>
   <ul id="guide-list"></ul>
 </section>
+<section class="card" id="public-search" aria-labelledby="public-search-heading">
+  <h2 id="public-search-heading">Buscar fuentes públicas</h2>
+  <p id="public-search-help">La cobertura es Wikipedia y Wikivoyage en español, no toda la web. Al pulsar Buscar, solo la fuente elegida recibe tu consulta. Demo usa ejemplos locales.</p>
+  <form id="public-search-form" aria-describedby="public-search-help" autocomplete="off">
+    <label for="public-search-source">Fuente de búsqueda</label>
+    <select id="public-search-source">
+      <option value="demo">Demo local, sin red</option>
+      <option value="wikipedia">Wikipedia en español</option>
+      <option value="wikivoyage">Wikivoyage en español</option>
+    </select>
+    <label for="public-search-query">Consulta pública</label>
+    <input id="public-search-query" placeholder="Ej. jardín (Demo)" minlength="2" maxlength="100" required>
+    <button id="public-search-submit" type="submit">Buscar</button>
+  </form>
+  <p id="public-search-status" class="status" role="status"></p>
+  <ol id="public-search-results"></ol>
+</section>
 <section class="card" id="public-readme" aria-labelledby="public-readme-heading">
   <h2 id="public-readme-heading">Leer un README público de GitHub</h2>
   <p id="public-readme-help">La consulta envía el nombre del repositorio a GitHub sin usar una cuenta. Super Dot muestra el documento como texto y no lo ejecuta ni lo envía a la IA. Revisa la licencia de la fuente antes de reutilizar contenido.</p>

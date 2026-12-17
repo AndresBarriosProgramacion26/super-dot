@@ -720,6 +720,68 @@ class AppTests(unittest.TestCase):
             self.assertTrue(all(row[1:] == (None, None, "application/vnd.github.raw+json") for row in requests))
             self.assertFalse(self.state.exists())
 
+    def test_public_search_validates_sources_transport_and_results(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        calls = []
+        class SearchStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                url = urlsplit(self.path)
+                query = parse_qs(url.query)
+                calls.append((url.path, query, self.headers.get("Authorization"), self.headers.get("Cookie")))
+                term = query.get("q", [""])[0]
+                if term == "redirección":
+                    self.send_response(302)
+                    self.send_header("Location", "/never-follow")
+                    self.end_headers()
+                    return
+                if term == "cuota":
+                    self.send_response(429)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.end_headers()
+                fixtures = {
+                    "vacío": {"pages": []},
+                    "inválido": {"pages": [{"id": True, "title": "Prueba", "excerpt": ""}]},
+                    "grande": {"pages": [], "ignored": "x"*65536},
+                }
+                data = fixtures.get(term, {"pages": [{"id": 42, "title": "Ficticio",
+                    "excerpt": '<span class="searchmatch">Río</span> &amp; &lt;b&gt;literal&lt;/b&gt;',
+                    "url": "https://example.invalid/", "key": "../../otro"}]})
+                self.wfile.write(json.dumps(data).encode())
+
+            def log_message(self, *_):
+                pass
+
+        stub = self.serve(ThreadingHTTPServer(("127.0.0.1", 0), SearchStub))
+        local = f"http://127.0.0.1:{stub.server_port}"
+        sources = {"wikipedia": ("Wikipedia en español", local + "/wiki"),
+                   "wikivoyage": ("Wikivoyage en español", local + "/viaje")}
+        route = "/api/tools/public-search"
+        headers = {"Origin": f"http://127.0.0.1:{self.app.server_port}"}
+        def search(query, source="wikipedia"):
+            return self.api(route, {"query": query, "source": source}, headers)
+        with patch("server.PUBLIC_SEARCH_SOURCES", sources):
+            self.assertEqual(self.api(route, {"query": "río", "source": "wikipedia"})[0], 403)
+            for query, source in [("", "wikipedia"), ("x"*101, "wikipedia"),
+                                  ("río", "https://example.invalid"), ("a\nb", "wikivoyage")]:
+                self.assertEqual(search(query, source)[0], 400)
+            self.assertEqual(search("jardín", "demo")[1]["results"][0]["url"], None)
+            self.assertEqual(search("océano", "demo")[1]["results"], [])
+            self.assertFalse(calls)
+            self.assertEqual(search("río & café"), (200, {"source": "Wikipedia en español", "results": [
+                {"title": "Ficticio", "excerpt": "Río & <b>literal</b>", "url": local + "/wiki/?curid=42"},
+            ]}))
+            self.assertEqual(calls[0], ("/wiki/w/rest.php/v1/search/page",
+                                        {"q": ["río & café"], "limit": ["5"]}, None, None))
+            for query in ("inválido", "grande", "cuota", "redirección"):
+                self.assertEqual(search(query)[0], 502)
+            self.assertEqual(search("vacío", "wikivoyage"), (200, {"source": "Wikivoyage en español", "results": []}))
+            self.assertEqual(calls[-1][0], "/viaje/w/rest.php/v1/search/page")
+            self.assertEqual(len(calls), 6)
+            self.assertFalse(self.state.exists())
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

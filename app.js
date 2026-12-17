@@ -813,3 +813,44 @@ publicReadmeForm.onsubmit=async event=>{
     submit.disabled=false;
   }
 };
+
+const publicSearchForm=$('public-search-form'), publicSearchResults=$('public-search-results');
+const publicSearchSource=$('public-search-source'), publicSearchQuery=$('public-search-query');
+const publicSearchSubmit=$('public-search-submit'), publicSearchStatus='public-search-status';
+let publicSearchRevision=0;
+publicSearchSource.value='demo';
+publicSearchForm.addEventListener('input',()=>{
+  publicSearchRevision++;
+  publicSearchResults.replaceChildren();
+  inform(publicSearchStatus,'');
+});
+publicSearchForm.onsubmit=async event=>{
+  event.preventDefault();
+  if(publicSearchSubmit.disabled)return;
+  const revision=++publicSearchRevision;
+  const label=publicSearchSource.selectedOptions[0].textContent;
+  publicSearchSubmit.disabled=true;
+  publicSearchResults.replaceChildren();
+  inform(publicSearchStatus,'Buscando en '+label+'…');
+  try{
+    const result=await call('/api/tools/public-search',{query:publicSearchQuery.value,source:publicSearchSource.value});
+    if(revision!==publicSearchRevision)return;
+    for(const row of result.results){
+      const item=document.createElement('li');
+      const heading=document.createElement(row.url?'a':'strong');
+      const excerpt=document.createElement('p');
+      if(row.url)heading.href=row.url;
+      heading.textContent=row.title;
+      excerpt.textContent=row.excerpt;
+      item.append(heading,excerpt);
+      publicSearchResults.append(item);
+    }
+    inform(publicSearchStatus,result.results.length
+      ?result.source+' · Resultados: '+result.results.length
+      :result.source+' · No se encontraron resultados.');
+  }catch(error){
+    if(revision===publicSearchRevision)inform(publicSearchStatus,label+' · '+error.message,true);
+  }finally{
+    publicSearchSubmit.disabled=false;
+  }
+};
