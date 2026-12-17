@@ -195,6 +195,31 @@ def check_demo_write(browser, url, watch_page):
         print(f"Demo write: cancel, edit and one simulated receipt at {width}px")
 
 
+def check_youtube_demo(browser, url, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        requests = []
+        page.on("request", lambda req: requests.append(req.url) if "/api/tools/youtube" in req.url else None)
+        page.goto(url)
+        expect(page.locator("#youtube-live")).to_be_disabled()
+        assert requests == []
+        handle = page.get_by_label("Identificador del canal")
+        handle.fill("@missing")
+        handle.press("Enter")
+        expect(page.locator("#youtube-status")).to_contain_text("Canal ficticio no encontrado")
+        handle.fill("@superdot-demo")
+        handle.press("Enter")
+        expect(page.locator("#youtube-status")).to_have_text("Resultado ficticio de demostración.")
+        expect(page.locator("#youtube-result")).to_contain_text("Canal ficticio de Super Dot")
+        expect(page.locator("#youtube-result")).to_contain_text("https://www.youtube.com/channel/UC")
+        expect(page.locator("#youtube-result a")).to_have_count(0)
+        assert len(requests) == 2 and all(target.startswith(url + "/") for target in requests)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.close()
+        print(f"YouTube demo: keyboard lookup and no remote traffic at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -384,6 +409,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_youtube_demo(browser, url, watch_page)
                 check_demo_write(browser, url, watch_page)
                 assert tool_calls == ["Example/Repo-390", "Example/Repo-390-New",
                                       "Example/Repo-1280", "Example/Repo-1280-New"]

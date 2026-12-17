@@ -10,10 +10,11 @@ import time
 import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
@@ -139,6 +140,48 @@ def validate_backup(backup):
     return backup
 
 
+YOUTUBE_ROUTE = "/api/tools/youtube"
+YOUTUBE_ENDPOINT = "https://youtube.googleapis.com/youtube/v3/channels"
+YOUTUBE_HANDLE = re.compile(r"@[^\W_](?:[\w.·-]{1,28})[^\W_]")
+YOUTUBE_CHANNEL_ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
+YOUTUBE_RESPONSE_LIMIT = 65536
+YOUTUBE_DEMO_CHANNEL = {"id": "UC" + "0" * 22, "snippet": {"title": "Canal ficticio de Super Dot"}}
+
+
+def read_youtube_channel(handle, key):
+    query = urlencode({"part": "snippet", "forHandle": handle, "fields": "items(id,snippet(title))"})
+    request = Request(YOUTUBE_ENDPOINT + "?" + query,
+                      headers={"Accept": "application/json", "X-Goog-Api-Key": key})
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(request, timeout=5) as response:
+            raw = response.read(YOUTUBE_RESPONSE_LIMIT + 1)
+        if len(raw) > YOUTUBE_RESPONSE_LIMIT:
+            raise ValueError()
+        return json.loads(raw)
+    except HTTPError as exc:
+        with exc:
+            if exc.code in {403, 429}:
+                raise RuntimeError("YouTube limitó o rechazó la consulta.") from None
+            raise RuntimeError("YouTube no pudo responder a la consulta.") from None
+    except (OSError, ValueError, RecursionError, HTTPException):
+        raise RuntimeError("No fue posible leer la respuesta de YouTube.") from None
+
+
+def youtube_result(payload, key):
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if isinstance(items, list) and not items:
+        return None
+    if isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict):
+        channel = items[0]
+        channel_id, snippet = channel.get("id"), channel.get("snippet")
+        name = snippet.get("title") if isinstance(snippet, dict) else None
+        if (isinstance(channel_id, str) and YOUTUBE_CHANNEL_ID.fullmatch(channel_id)
+                and isinstance(name, str) and name.strip() and len(name) <= 100 and name.isprintable()
+                and (not key or (key not in name and key not in channel_id))):
+            return {"name": name, "id": channel_id, "url": "https://www.youtube.com/channel/" + channel_id}
+    raise RuntimeError("YouTube devolvió un canal con datos no válidos.")
+
+
 GITHUB_TOOL = "github.repo.inspect.v1"
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
 
@@ -218,6 +261,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
     github_inspector = github_inspector or inspect_github
     clock = clock or (lambda: datetime.now(timezone.utc))
     env = os.environ if env is None else env
+    youtube_key = env.get("SUPERDOT_YOUTUBE_API_KEY", "").strip()
+    youtube_enabled = bool(re.fullmatch(r"[A-Za-z0-9_-]{20,128}", youtube_key))
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
     public = Path(public or Path(__file__).parent)
     lock = threading.Lock()
@@ -328,7 +373,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 except (OSError, ValueError, AttributeError):
                     return self.output({"error": "No fue posible leer las guías locales."}, 500)
             if path == "/api/config":
-                return self.output({"providers": providers(env)})
+                return self.output({"providers": providers(env), "youtube_enabled": youtube_enabled})
             if path == "/api/export" and self.headers.get("Sec-Fetch-Site") not in {None, "same-origin", "none"}:
                 return self.output({"error": "Abre Super Dot para descargar la copia local."}, 403)
             if path in {"/api/state", "/api/export"}:
@@ -354,7 +399,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -370,6 +415,18 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route == YOUTUBE_ROUTE:
+                    handle, mode = inp.get("handle"), inp.get("mode")
+                    if (set(inp) != {"handle", "mode"} or not isinstance(handle, str)
+                            or not YOUTUBE_HANDLE.fullmatch(handle) or mode not in ("demo", "live")):
+                        raise ValueError("Usa un @usuario de 3 a 30 caracteres sin espacios ni enlaces.")
+                    if mode == "live":
+                        if not youtube_enabled:
+                            return self.output({"error": "La consulta real necesita una clave configurada en el servidor."}, 403)
+                        payload = read_youtube_channel(handle, youtube_key)
+                    else:
+                        payload = {"items": [YOUTUBE_DEMO_CHANNEL] if handle.lower() == "@superdot-demo" else []}
+                    return self.output({"channel": youtube_result(payload, youtube_key)})
                 if route in DEMO_WRITE_ROUTES:
                     return self.demo_write(route, inp)
                 if route in GUIDE_ROUTES:

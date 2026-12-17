@@ -357,6 +357,68 @@ class AppTests(unittest.TestCase):
             self.assertFalse(self.state.exists())
             self.assertEqual(self.calls, [])
 
+    def test_youtube_lookup_is_opt_in_and_sanitizes_transport(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        route = "/api/tools/youtube"
+        fake_key = "fake-key-for-local-youtube-tests"
+        channel_id = "UC" + "9" * 22
+        received = []
+
+        class YouTubeStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                url = urlsplit(self.path)
+                query = parse_qs(url.query)
+                received.append((url.path, query, self.headers.get("X-Goog-Api-Key")))
+                handle = query.get("forHandle", [""])[0]
+                status = {"@quota": 403, "@redirect": 302}.get(handle, 200)
+                if handle == "@missing":
+                    data = {"items": []}
+                elif handle == "@wide":
+                    data = {"padding": "x" * 65536}
+                else:
+                    data = {"items": [{"id": "bad" if handle == "@invalid" else channel_id,
+                                       "snippet": {"title": fake_key if handle == "@echo" else "Canal ficticio",
+                                                   "description": fake_key}}],
+                            "extra": fake_key}
+                self.send_response(status)
+                if status == 302:
+                    self.send_header("Location", "/do-not-follow")
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+
+            def log_message(self, *_):
+                pass
+
+        stub = self.serve(ThreadingHTTPServer(("127.0.0.1", 0), YouTubeStub))
+        app = self.serve(create_server(0, self.state, {"SUPERDOT_YOUTUBE_API_KEY": fake_key}))
+
+        def lookup(handle, mode="live", target=app):
+            status, body = self.api(route, {"handle": handle, "mode": mode}, app=target)
+            self.assertNotIn(fake_key, json.dumps(body))
+            return status, body
+
+        with patch("server.YOUTUBE_ENDPOINT", f"http://127.0.0.1:{stub.server_port}/channels"):
+            self.assertEqual(lookup("@superdot-demo", "demo", self.app)[0], 200)
+            self.assertEqual(lookup("@sample", target=self.app)[0], 403)
+            for handle in ("https://youtube.com/@a", "@a", "@some/user", "@bad?key=leak"):
+                self.assertEqual(lookup(handle)[0], 400)
+            self.assertEqual(received, [])
+            self.assertTrue(self.api("/api/config", app=app)[1]["youtube_enabled"])
+            self.assertNotIn(fake_key, json.dumps(self.api("/api/config", app=app)[1]))
+            self.assertEqual(lookup("@sample"), (200, {"channel": {
+                "id": channel_id, "name": "Canal ficticio", "url": "https://www.youtube.com/channel/" + channel_id,
+            }}))
+            self.assertEqual(received[0], ("/channels", {
+                "part": ["snippet"], "forHandle": ["@sample"], "fields": ["items(id,snippet(title))"],
+            }, fake_key))
+            self.assertEqual(lookup("@missing"), (200, {"channel": None}))
+            for handle in ("@quota", "@redirect", "@invalid", "@echo", "@wide"):
+                self.assertEqual(lookup(handle)[0], 502)
+            self.assertTrue(all(path == "/channels" for path, _, _ in received))
+            self.assertEqual(len(received), 7)
+            self.assertFalse(self.state.exists())
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

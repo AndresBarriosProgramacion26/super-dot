@@ -44,6 +44,16 @@ En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las c
 - Las fechas de los pendientes son referencias; programa los avisos en **Recordatorios locales**. La app no usa el correo, no ejecuta comandos y no actúa por fuera del chat. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
 - El servidor solo acepta conexiones de la propia máquina. Para conectarlo desde otro equipo haría falta añadir autenticación y un despliegue seguro antes de abrir el acceso.
 
+## Consulta pública de YouTube
+
+Prueba `@superdot-demo` en el formulario de YouTube para ver un resultado ficticio local.
+Para habilitar la consulta real, configura `SUPERDOT_YOUTUBE_API_KEY` en el entorno
+del servidor con una clave restringida a YouTube Data API v3 y reinicia Super Dot.
+Marca **Consultar YouTube en vivo** y envía el formulario explícitamente. La consulta
+usa cuota de [YouTube Data API](https://developers.google.com/youtube/data/reference/rest/v3/channels/list) y solo muestra nombre, ID y enlace del canal público.
+La clave va en una cabecera de la solicitud del servidor a Google. El resultado
+no se guarda en el historial ni en las guías.
+
 ## Herramientas y guías locales
 
 **Consultar GitHub** busca por `propietario/repositorio` en la [API oficial de repositorios públicos](https://docs.github.com/en/rest/repos/repos#get-a-repository). Es de solo lectura, no pide cuentas ni tokens y solo envía ese identificador a GitHub. No consulta archivos, historial privado ni permisos de una cuenta. GitHub puede limitar las peticiones sin autenticación.
@@ -54,7 +64,7 @@ Tras una consulta correcta, **Guardar como guía local** almacena el identificad
 
 **Ensayar una acción de escritura** usa un buzón ficticio. Escribe datos de prueba, revisa el destino y la nota, y elige confirmar, editar o cancelar. Confirmar genera un recibo simulado: no envía nada ni guarda la nota. La vista previa dura cinco minutos; otra vista previa o reiniciar el servidor la invalida. Si caduca o cambia, se conserva el borrador para revisarlo de nuevo.
 
-Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. YouTube, Discord y la navegación de sitios nuevos todavía no están conectados. No se intenta eludir verificaciones de sitios.
+Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. Las guías aún se limitan a GitHub. Discord y la navegación de sitios nuevos todavía no están conectados. No se intenta eludir verificaciones de sitios.
 
 ## Verificar
 
