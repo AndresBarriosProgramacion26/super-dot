@@ -686,7 +686,37 @@ const draftSelection=$('connector-selection'), draftActivities=$('connector-acti
 const draftFeedback='connector-feedback', draftForm=$('connector-find');
 const draftSave=$('connector-save'), draftApprove=$('connector-approve'), draftRevoke=$('connector-revoke');
 const draftStates={draft:'Sin aprobar',approved_demo:'Aprobado en Demo',revoked:'Aprobación simulada revocada'};
-let connectorDrafts=[], connectorDraft=null, draftBusy=false;
+const draftReference=$('connector-reference'), draftCreate=$('connector-create');
+let connectorDrafts=[], connectorDraft=null, draftBusy=false, reviewedReference=null;
+
+function studySummary(manifest){
+  if(manifest.verification==='official_docs_reviewed'){
+    return manifest.source.title+' v'+manifest.source.version+' · Revisada el '+manifest.source.reviewed_on+
+      ' · Ficha estática. Operaciones no probadas en este estudio. Revisa la vigencia antes de usarla. · Dominio propuesto: '+manifest.domains.join(', ');
+  }
+  return manifest.source.title+' v'+manifest.source.version+' · '+manifest.source.url+
+    ' · Dominio propuesto: '+manifest.domains.join(', ');
+}
+function renderStudyEvidence(list,manifest,includeDemo){
+  list.replaceChildren();
+  for(const operation of manifest.operations){
+    if(!operation.evidence&&!includeDemo)continue;
+    const item=document.createElement('li');
+    item.textContent=operation.label+' · '+operation.permission;
+    if(operation.endpoint)item.append(' · '+operation.endpoint);
+    if(operation.evidence&&/^https:\/\/docs\.github\.com\/en\/rest\/repos\/(repos#get-a-repository|contents#get-a-repository-readme)$/.test(operation.evidence)){
+      const link=document.createElement('a');
+      link.href=operation.evidence;
+      link.textContent='Fuente oficial: '+operation.label;
+      item.append(' · ',link);
+    }
+    list.append(item);
+  }
+}
+function clearStudyPreview(){
+  reviewedReference=null;
+  $('connector-preview').hidden=true;
+}
 
 function selectedActivities(){
   return Array.from(draftActivities.querySelectorAll('input:checked'),input=>input.value);
@@ -698,6 +728,7 @@ function updateDraftControls(){
   draftApprove.disabled=draftBusy||!unchanged||!selection.length||connectorDraft.status!=='draft';
   draftRevoke.disabled=draftBusy||connectorDraft?.status!=='approved_demo';
   draftActivities.disabled=draftBusy;
+  draftCreate.disabled=draftBusy||!reviewedReference;
   draftSelection.disabled=draftBusy;
   $('connector-refresh').disabled=draftBusy;
   for(const field of draftForm.elements)field.disabled=draftBusy;
@@ -718,8 +749,8 @@ function renderConnectorDraft(id){
   if(connectorDraft){
     const manifest=connectorDraft.manifest;
     $('connector-review-title').textContent=manifest.provider;
-    $('connector-source').textContent=manifest.source.title+' v'+manifest.source.version+' · '+manifest.source.url+
-      ' · Dominio propuesto: '+manifest.domains.join(', ');
+    $('connector-source').textContent=studySummary(manifest);
+    renderStudyEvidence($('connector-review-evidence'),manifest,false);
     const legend=document.createElement('legend');
     legend.textContent='Actividades y permisos propuestos';
     draftActivities.append(legend);
@@ -745,7 +776,15 @@ async function runDraftAction(action, body){
       inform(draftFeedback,'Sin verificar. El nombre o enlace no está en el catálogo local.',true);
       return;
     }
-    if(result.draft){
+    if(result.manifest){
+      reviewedReference=body.reference;
+      $('connector-preview-title').textContent=result.manifest.provider;
+      $('connector-preview-source').textContent=studySummary(result.manifest);
+      renderStudyEvidence($('connector-preview-operations'),result.manifest,true);
+      $('connector-preview').hidden=false;
+      $('connector-preview-title').focus();
+    }else if(result.draft){
+      if(action==='create')clearStudyPreview();
       const index=connectorDrafts.findIndex(draft=>draft.id===result.draft.id);
       if(index<0)connectorDrafts.push(result.draft);
       else connectorDrafts[index]=result.draft;
@@ -770,7 +809,16 @@ async function runDraftAction(action, body){
 }
 draftForm.onsubmit=event=>{
   event.preventDefault();
-  runDraftAction('create',{reference:$('connector-reference').value.trim()});
+  clearStudyPreview();
+  runDraftAction('preview',{reference:draftReference.value.trim()});
+};
+draftReference.oninput=clearStudyPreview;
+$('connector-preset').onchange=event=>{
+  clearStudyPreview();
+  draftReference.value=event.target.value;
+};
+draftCreate.onclick=()=>{
+  if(reviewedReference)runDraftAction('create',{reference:reviewedReference});
 };
 draftSelection.onchange=()=>{renderConnectorDraft(draftSelection.value);inform(draftFeedback,'')};
 draftActivities.onchange=updateDraftControls;
