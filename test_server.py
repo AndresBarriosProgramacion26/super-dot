@@ -154,6 +154,50 @@ class AppTests(unittest.TestCase):
         self.assertEqual(rows[1], {**second, "status": "cancelled"})
         self.assertEqual(self.calls, [])
 
+    def test_restore_validates_previews_and_requires_unchanged_state(self):
+        backup = {"schema_version": 1, "messages": [
+            {"provider": "gemini", "role": "assistant", "content": "Ensayo válido"}],
+            "tasks": [{"id": "ensayo", "title": "Recuperar", "due": "2030-01-01T08:15:00Z", "done": True}]}
+        current = {"provider": "demo", "messages": [], "tasks": [],
+                   "reminders": [{"id": "recordar", "title": "Mantener", "status": "cancelled", "due": "2030-01-01T12:00:00Z"}]}
+        self.state.write_text(json.dumps(current), encoding="utf-8")
+        before = self.state.read_bytes()
+        preview, apply = "/api/restore/preview", "/api/restore/apply"
+        for invalid in ({**backup, "schema_version": True},
+                        {**backup, "schema_version": 2},
+                        {**backup, "reminders": []},
+                        {**backup, "messages": [{**backup["messages"][0], "provider": "externo"}]},
+                        {**backup, "messages": [{**backup["messages"][0], "content": "x" * 12001}]},
+                        {**backup, "tasks": backup["tasks"] * 2},
+                        {**backup, "tasks": [{**backup["tasks"][0], "due": "2030-02-30T07:15:00Z"}]},
+                        {**backup, "tasks": [{**backup["tasks"][0], "done": 1}]}):
+            self.assertEqual(self.api(preview, {"backup": invalid})[0], 400)
+            self.assertEqual(self.api(apply, {"backup": invalid, "revision": "junk"})[0], 400)
+            self.assertEqual(self.state.read_bytes(), before)
+        status, result = self.api(preview, {"backup": backup})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["current"], {"messages": 0, "tasks": 0})
+        self.assertEqual(result["backup"], {"messages": 1, "tasks": 1})
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.api(apply, {"backup": backup})[0], 409)
+        modified = {**backup, "messages": []}
+        self.assertEqual(self.api(apply, {"backup": modified, "revision": result["revision"]})[0], 409)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.api("/api/tasks", {"title": "Añadido entre tanto"})[0], 200)
+        modified_state = self.state.read_bytes()
+        self.assertEqual(self.api(apply, {"backup": backup, "revision": result["revision"]})[0], 409)
+        self.assertEqual(self.state.read_bytes(), modified_state)
+        _, new_preview = self.api(preview, {"backup": backup})
+        status, payload = self.api(apply, {"backup": backup, "revision": new_preview["revision"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {key: backup[key] for key in ("messages", "tasks")})
+        stored = json.loads(self.state.read_bytes())
+        self.assertEqual(stored["reminders"], current["reminders"])
+        self.assertEqual(stored["provider"], "demo")
+        self.assertEqual(stored["messages"], backup["messages"])
+        self.assertEqual(stored["tasks"], backup["tasks"])
+        self.assertEqual(self.calls, [])
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

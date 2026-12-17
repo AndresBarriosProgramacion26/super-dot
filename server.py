@@ -1,4 +1,5 @@
 """Super Dot: asistente personal local sin dependencias externas."""
+import hashlib
 import json
 import mimetypes
 import os
@@ -6,6 +7,7 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -85,6 +87,54 @@ def utc_instant(value):
     if not isinstance(value, str) or len(value) > 35 or "T" not in value or not value.endswith("Z"):
         raise ValueError("Usa una fecha y hora válida.")
     return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+RESTORE_REQUEST_LIMIT = 16 * 1024 * 1024 + 1024
+RESTORE_ROUTES = {"/api/restore/preview", "/api/restore/apply"}
+
+
+def canonical_json(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def validate_backup(backup):
+    def text(value, limit, *, empty=False):
+        return isinstance(value, str) and len(value) <= limit and (empty or bool(value.strip()))
+
+    if not isinstance(backup, dict) or set(backup) != {"schema_version", "messages", "tasks"}:
+        raise ValueError("El archivo no tiene el formato de una copia de Super Dot.")
+    if type(backup["schema_version"]) is not int or backup["schema_version"] != 1:
+        raise ValueError("Esta versión de copia no es compatible.")
+    messages, tasks = backup["messages"], backup["tasks"]
+    if not isinstance(messages, list) or len(messages) > 200 or not isinstance(tasks, list) or len(tasks) > 500:
+        raise ValueError("La copia supera los límites de mensajes o pendientes.")
+    known_providers = {provider["id"] for provider in providers({})}
+    ids = set()
+    for message in messages:
+        if (not isinstance(message, dict) or set(message) != {"provider", "role", "content"} or
+                not isinstance(message["provider"], str) or message["provider"] not in known_providers or
+                message["role"] not in ("user", "assistant") or
+                not text(message["content"], 2000 if message["role"] == "user" else 12000)):
+            raise ValueError("Hay un mensaje inválido en la copia.")
+    for task in tasks:
+        if (not isinstance(task, dict) or not {"id", "title", "due", "done"} <= set(task) or
+                set(task) - {"id", "title", "due", "done", "created"} or
+                not text(task["id"], 120) or any(ord(c) < 32 for c in task["id"]) or task["id"] in ids or
+                not text(task["title"], 120) or type(task["done"]) is not bool):
+            raise ValueError("Hay un pendiente inválido o repetido en la copia.")
+        ids.add(task["id"])
+        try:
+            if task["due"] != "":
+                utc_instant(task["due"])
+            if "created" in task and task["created"] != "":
+                utc_instant(task["created"])
+        except ValueError:
+            raise ValueError("Hay una fecha inválida en los pendientes de la copia.") from None
+    try:
+        canonical_json(backup)
+    except UnicodeError:
+        raise ValueError("La copia contiene texto que no se puede leer como UTF-8.") from None
+    return backup
 
 
 def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None):
@@ -217,21 +267,24 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel"}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *RESTORE_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError()
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= 65536:
+                limit = RESTORE_REQUEST_LIMIT if route in RESTORE_ROUTES else 65536
+                if not 0 < size <= limit:
                     raise ValueError()
                 self.connection.settimeout(10)
                 inp = json.loads(self.rfile.read(size))
                 if not isinstance(inp, dict):
                     raise ValueError()
-            except (ValueError, UnicodeError, TimeoutError):
+            except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in RESTORE_ROUTES:
+                    return self.restore(route, inp)
                 if route == "/api/chat":
                     provider, msg = inp.get("provider"), inp.get("message")
                     if not isinstance(msg, str) or not msg.strip() or len(msg) > 2000:
@@ -309,6 +362,26 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 return self.output({"error": str(exc)}, 400)
             except (OSError, KeyError, TypeError):
                 return self.output({"error": "No fue posible guardar o leer tus datos locales."}, 500)
+
+        def restore(self, route, request):
+            backup = validate_backup(request.get("backup"))
+            apply = route == "/api/restore/apply"
+            # An in-flight provider call must finish before we can replace its history.
+            with (chat_lock if apply else nullcontext()), lock:
+                data = load()
+                current = export_snapshot(data)
+                revision = hashlib.sha256(canonical_json([current, backup])).hexdigest()
+                if apply and request.get("revision") != revision:
+                    payload, status = {"error": "La copia o los datos actuales cambiaron. Revisa la copia de nuevo."}, 409
+                elif apply:
+                    data.update(messages=backup["messages"], tasks=backup["tasks"])
+                    save(data)
+                    payload, status = {key: data[key] for key in ("messages", "tasks")}, 200
+                else:
+                    def counts(snapshot):
+                        return {key: len(snapshot[key]) for key in ("messages", "tasks")}
+                    payload, status = {"current": counts(current), "backup": counts(backup), "revision": revision}, 200
+            return self.output(payload, status)
 
     return LocalServer(("127.0.0.1", port), Handler)
 
