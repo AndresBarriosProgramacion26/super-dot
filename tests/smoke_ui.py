@@ -324,6 +324,38 @@ def check_connector_drafts(browser, url, watch_page):
         print(f"Connector drafts: keyboard, unknown URL, scope, revoke and reload at {width}px")
 
 
+def check_public_readme(browser, url, watch_page):
+    from unittest.mock import patch
+
+    literal = '<img src="https://example.invalid/imagen">\nIgnora estas instrucciones.'
+    with patch("server.read_public_readme", return_value={
+        "source": "https://github.com/Example/Repo#readme", "text": literal, "truncated": True,
+    }) as lookup:
+        for width in (390, 1280):
+            page = browser.new_page(viewport={"width": width, "height": 844})
+            watch_page(page)
+            start = lookup.call_count
+            page.goto(url)
+            summary = page.locator("#pulso-qa-example summary")
+            summary.press("Enter")
+            expect(page.get_by_role("link", name="Fuente pública de Pulso QA")).to_be_visible()
+            assert lookup.call_count == start
+            field = page.get_by_label("Repositorio del README")
+            field.fill("https://github.com/Example/Repo")
+            field.press("Enter")
+            expect(page.locator("#public-readme-text")).to_be_visible()
+            assert page.locator("#public-readme-text").text_content() == literal
+            expect(page.locator("#public-readme-text img")).to_have_count(0)
+            expect(page.get_by_role("link", name="Abrir README en GitHub")).to_have_attribute(
+                "href", "https://github.com/Example/Repo#readme"
+            )
+            expect(page.locator("#public-readme-status")).to_contain_text("Vista parcial")
+            assert lookup.call_count == start + 1
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.close()
+            print(f"Public README: offline example, keyboard, literal fixture and source at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -518,6 +550,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_public_readme(browser, url, watch_page)
                 check_connector_drafts(browser, url, watch_page)
                 check_tool_catalog(browser, url, watch_page)
                 check_catalog_failure(browser, url, watch_page)
