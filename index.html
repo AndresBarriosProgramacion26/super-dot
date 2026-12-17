@@ -82,6 +82,19 @@
   <p id="guide-status" class="status" role="status"></p>
   <ul id="guide-list"></ul>
 </section>
+<section class="card" id="browser-demo" aria-labelledby="browser-demo-heading">
+  <h2 id="browser-demo-heading">Pestañas aisladas de Chromium</h2>
+  <p>Abre páginas ficticias en una sesión aislada, sin red. Chromium se ejecuta sin ventana y puedes organizar sus pestañas desde aquí.</p>
+  <form id="browser-demo-form">
+    <label for="browser-demo-fixture">Página Demo</label>
+    <select id="browser-demo-fixture" disabled><option>Cargando catálogo local…</option></select>
+    <button id="browser-demo-open" type="submit" disabled>Abrir pestaña Demo</button>
+  </form>
+  <button id="browser-demo-refresh" type="button">Actualizar pestañas</button>
+  <button id="browser-demo-close" type="button" disabled>Cerrar sesión de Chromium</button>
+  <p id="browser-demo-status" class="status" role="status">Comprobando configuración local…</p>
+  <ul id="browser-demo-tabs" aria-label="Pestañas de Chromium"></ul>
+</section>
 <section class="card" id="public-search" aria-labelledby="public-search-heading">
   <h2 id="public-search-heading">Buscar fuentes públicas</h2>
   <p id="public-search-help">La cobertura es Wikipedia y Wikivoyage en español, no toda la web. Al pulsar Buscar, solo la fuente elegida recibe tu consulta. Demo usa ejemplos locales.</p>
