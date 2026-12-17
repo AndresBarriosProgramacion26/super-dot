@@ -29,6 +29,10 @@ Las claves deben quedarse en el entorno del servidor. No las pongas en el códig
 
 En **Mis pendientes**, elige **Editar** junto a la tarea. Puedes cambiar el título o la fecha y hora, o usar **Quitar fecha**. **Guardar** conserva el estado de completado; **Cancelar** o **Esc** dejan el pendiente como estaba. Los cambios quedan en el mismo archivo local.
 
+## Exportar una copia local
+
+En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las conversaciones y pendientes conservados. No contiene la configuración ni las claves del servidor, pero sí el texto que escribiste y las respuestas guardadas: almacénala en privado y revísala antes de compartirla. Esta versión solo exporta; todavía no restaura copias.
+
 ## Datos y alcance
 
 - Cada proveedor recibe solo sus mensajes recientes. Ninguno recibe tus pendientes. No se cambia de proveedor automáticamente.

@@ -63,6 +63,23 @@ def infer(provider, history, env):
         raise RuntimeError("El proveedor no respondió con contenido válido. Revisa la configuración y vuelve a intentar.") from exc
 
 
+def export_snapshot(data):
+    def select_fields(row, fields):
+        return {key: row[key] for key, kind in fields.items() if type(row.get(key)) is kind}
+
+    return {
+        "schema_version": 1,
+        "messages": [
+            select_fields(row, {"provider": str, "role": str, "content": str})
+            for row in data["messages"]
+        ],
+        "tasks": [
+            select_fields(row, {"id": str, "title": str, "due": str, "done": bool, "created": str})
+            for row in data["tasks"]
+        ],
+    }
+
+
 def create_server(port=8765, state_path=None, env=None, public=None):
     env = os.environ if env is None else env
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
@@ -94,10 +111,12 @@ def create_server(port=8765, state_path=None, env=None, public=None):
         def log_message(self, *_):
             pass
 
-        def send(self, body, kind, status=200):
+        def send(self, body, kind, status=200, *, attachment=None):
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
+            if attachment:
+                self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -121,12 +140,18 @@ def create_server(port=8765, state_path=None, env=None, public=None):
             path = urlsplit(self.path).path
             if path == "/api/config":
                 return self.output({"providers": providers(env)})
-            if path == "/api/state":
+            if path == "/api/export" and self.headers.get("Sec-Fetch-Site") not in {None, "same-origin", "none"}:
+                return self.output({"error": "Abre Super Dot para descargar la copia local."}, 403)
+            if path in {"/api/state", "/api/export"}:
                 try:
                     with lock:
                         data = load()
+                    if path == "/api/export":
+                        body = json.dumps(export_snapshot(data), ensure_ascii=False, indent=2).encode("utf-8")
+                        return self.send(body, "application/json; charset=utf-8",
+                                         attachment="super-dot-export.json")
                     return self.output(data)
-                except (OSError, ValueError):
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     return self.output({"error": "No fue posible leer tus datos locales."}, 500)
             files = {"/": "index.html", "/app.js": "app.js", "/app.css": "app.css"}
             if path in files and (public / files[path]).is_file():
