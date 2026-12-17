@@ -17,6 +17,15 @@
     <button type="button" id="clear-date">Quitar fecha</button>
     <button type="submit" id="save-edit">Guardar</button>
     <button type="button" id="cancel-edit">Cancelar</button>
+    <section id="edit-conflict" aria-labelledby="edit-conflict-heading" hidden>
+      <h3 id="edit-conflict-heading">Cambios en otra pestaña</h3>
+      <button id="edit-review" type="button">Consultar versión guardada</button>
+      <div id="edit-comparison" hidden>
+        <p id="edit-saved-version" tabindex="-1"></p>
+        <p>Al reintentar, se guardarán el título y la fecha de tu borrador sobre la versión mostrada.</p>
+        <button id="edit-retry" type="button">Reintentar con mi borrador</button>
+      </div>
+    </section>
     <p id="edit-status" role="alert"></p>
   </form>
 </dialog>

@@ -78,7 +78,8 @@ class AppTests(unittest.TestCase):
         original["created"] = "2025-01-01T00:00:00Z"
         self.state.write_text(json.dumps(data), encoding="utf-8")
         path = "/api/tasks/edit"
-        body = {"id": task["id"], "title": " Cambio ", "due": "2030-01-01T12:00:00Z"}
+        body = {"id": task["id"], "title": " Cambio ", "due": "2030-01-01T12:00:00Z",
+                "original": {"title": task["title"], "due": task["due"]}}
         before = self.state.read_bytes()
         for invalid in ({"title": "  "}, {"title": "x"*121}, {"due": "mal"}, {"id": "ausente"}):
             self.assertEqual(self.api(path, {**body, **invalid})[0], 400)
@@ -88,6 +89,7 @@ class AppTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(result["tasks"], [{**original, "title": "Cambio", "due": due}])
             self.assertEqual(json.loads(self.state.read_bytes()), result)
+            body["original"] = {"title": "Cambio", "due": due}
 
     def test_edit_and_toggle_preserve_both_updates(self):
         original = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]
@@ -98,11 +100,47 @@ class AppTests(unittest.TestCase):
             return self.api(path, {"id": original["id"], **body})[0]
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            edit = pool.submit(submit, "/api/tasks/edit", {"title": "Cambio"})
+            edit = pool.submit(submit, "/api/tasks/edit", {
+                "title": "Cambio", "original": {"title": original["title"], "due": original["due"]},
+            })
             toggle = pool.submit(submit, "/api/tasks/toggle", {})
             self.assertEqual((edit.result(), toggle.result()), (200, 200))
         self.assertEqual(json.loads(self.state.read_bytes())["tasks"],
                          [{**original, "title": "Cambio", "done": True}])
+
+    def test_edit_conflict_rejects_stale_title_or_date_without_writing(self):
+        path = "/api/tasks/edit"
+        task = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]
+        initial = {"title": task["title"], "due": task["due"]}
+        self.assertEqual(self.api(path, {"id": task["id"], "title": "Sin base"})[0], 400)
+        saved = initial
+        for change in ({"title": "Primer cambio"}, {"due": "2030-04-01T12:00:00Z"}):
+            previous = saved
+            saved = {**previous, **change}
+            self.assertEqual(self.api(path, {"id": task["id"], **saved, "original": previous})[0], 200)
+            before = (self.state.read_bytes(), self.state.stat().st_mtime_ns)
+            self.assertEqual(self.api(path, {"id": task["id"], "title": "Borrador", "original": previous})[0], 409)
+            self.assertEqual((self.state.read_bytes(), self.state.stat().st_mtime_ns), before)
+        self.api("/api/tasks/toggle", {"id": task["id"]})
+        code, result = self.api(path, {"id": task["id"], "title": "Borrador", "due": saved["due"], "original": saved})
+        self.assertEqual(code, 200)
+        self.assertEqual(result["tasks"][0], {**task, "title": "Borrador", "due": saved["due"], "done": True})
+
+    def test_two_simultaneous_task_edits_accept_only_one(self):
+        path = "/api/tasks/edit"
+        task = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]
+        barrier = threading.Barrier(2)
+
+        def edit(title):
+            barrier.wait(timeout=3)
+            code, _ = self.api(path, {"id": task["id"], "title": title,
+                                      "original": {"title": task["title"], "due": task["due"]}})
+            return code, title
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(edit, ("Uno", "Dos")))
+        self.assertEqual([code for code, _ in results], [200, 409])
+        self.assertEqual(json.loads(self.state.read_bytes())["tasks"][0]["title"], results[0][1])
 
     def test_export_attachment_and_cross_origin_rejection(self):
         sample = {"messages": [{"provider": "demo", "role": "user", "content": "Ensayo", "secret": "oculto"}],

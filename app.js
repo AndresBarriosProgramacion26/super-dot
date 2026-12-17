@@ -14,9 +14,30 @@ function renderMessages(){
   log.scrollTop=log.scrollHeight;
 }
 const editor=$('editor'), editTitle=$('edit-title'), editDue=$('edit-due');
-let originalDue='', originalLocalDue='';
+const editForm=$('edit-form'), editSave=$('save-edit'), editRetry=$('edit-retry');
+const editReview=$('edit-review'), editConflict=$('edit-conflict');
+let originalDue='', originalLocalDue='', editingBase=null, reviewedBase=null, editBusy=false;
+
+function taskFields(task){
+  return {title:task.title,due:task.due??''};
+}
+function setEditBusy(busy){
+  editBusy=busy;
+  for(const control of editForm.elements)control.disabled=busy;
+  editSave.disabled=busy||!editConflict.hidden;
+  editRetry.disabled=busy||!reviewedBase;
+}
+function hideEditConflict(){
+  editConflict.hidden=true;
+  $('edit-comparison').hidden=true;
+  $('edit-saved-version').textContent='';
+  reviewedBase=null;
+}
 function openEditor(task){
   editor.dataset.id=task.id;
+  editingBase=taskFields(task);
+  hideEditConflict();
+  setEditBusy(false);
   editTitle.value=task.title;
   editDue.value='';
   if(task.due){
@@ -37,33 +58,66 @@ $('clear-date').onclick=()=>{
   editDue.focus();
 };
 $('cancel-edit').onclick=()=>editor.close();
-editor.oncancel=e=>{if(taskBusy)e.preventDefault()};
+editor.oncancel=e=>{if(taskBusy||editBusy)e.preventDefault()};
 editor.onclose=()=>$('edit-'+editor.dataset.id)?.focus();
-$('edit-form').onsubmit=async e=>{
-  e.preventDefault();
-  if(taskBusy)return;
+editReview.onclick=async()=>{
+  if(editBusy)return;
+  setEditBusy(true);
+  try{
+    const latest=await call('/api/state');
+    state.tasks=latest.tasks;
+    renderTasks();
+    const saved=latest.tasks.find(task=>task.id===editor.dataset.id);
+    if(!saved)throw Error('El pendiente ya no está guardado.');
+    reviewedBase=taskFields(saved);
+    const date=saved.due?new Date(saved.due).toLocaleString('es-CO'):'Sin fecha';
+    $('edit-saved-version').textContent='Versión guardada · '+saved.title+' · '+date;
+    $('edit-comparison').hidden=false;
+    inform('edit-status','Revisa la versión guardada. Tu borrador sigue en los campos.');
+    $('edit-saved-version').focus();
+  }catch(error){
+    reviewedBase=null;
+    $('edit-comparison').hidden=true;
+    inform('edit-status',error.message,true);
+  }finally{
+    setEditBusy(false);
+    if(!reviewedBase)editReview.focus();
+  }
+};
+editRetry.onclick=()=>{
+  if(reviewedBase&&editForm.reportValidity())saveEditedTask(reviewedBase);
+};
+editForm.onsubmit=event=>{
+  event.preventDefault();
+  if(editConflict.hidden)saveEditedTask(editingBase);
+};
+async function saveEditedTask(base){
+  if(taskBusy||editBusy)return;
   const title=editTitle.value.trim(), id=editor.dataset.id;
   if(!title){
     inform('edit-status','Escribe un título.',true);
     editTitle.focus();
     return;
   }
-  // A repeated local hour can correspond to two different UTC instants.
-  let due=originalDue;
-  if(editDue.value!==originalLocalDue){
-    due=editDue.value?new Date(editDue.value).toISOString():'';
-  }
+  // Keep the draft's original UTC instant across retries, including repeated local hours.
+  const due=editDue.value===originalLocalDue
+    ?originalDue
+    :editDue.value?new Date(editDue.value).toISOString():'';
   inform('edit-status','');
-  const controls=Array.from(e.currentTarget.elements);
-  controls.forEach(el=>el.disabled=true);
-  const saved=await taskRequest('/api/tasks/edit',{id,title,due});
-  controls.forEach(el=>el.disabled=false);
+  setEditBusy(true);
+  let failure;
+  const saved=await taskRequest('/api/tasks/edit',{id,title,due,original:base},error=>{failure=error});
   if(saved)editor.close();
-  else{
+  else if(failure?.status===409){
+    hideEditConflict();
+    editConflict.hidden=false;
+    inform('edit-status',failure.message,true);
+  }else{
     inform('edit-status',$('task-status').textContent,true);
-    editTitle.focus();
   }
-};
+  setEditBusy(false);
+  if(!saved)(failure?.status===409?editReview:editTitle).focus();
+}
 function renderTasks(){
   $('count').textContent=state.tasks.filter(task=>!task.done).length+' abiertas';
   const list=$('task-list');list.replaceChildren();
@@ -87,10 +141,10 @@ function selectHint(){
   const p=providers.find(v=>v.id===$('provider').value);
   $('provider-info').textContent=!p?'':p.id==='demo'?'Modo de prueba local. No genera respuestas con IA.':p.id==='ollama'?'Modelo local: '+p.model:'Proveedor externo: '+p.model+' · revisa las condiciones y posibles cargos.';
 }
-async function taskRequest(path,body){
+async function taskRequest(path,body,onError){
   if(taskBusy||restoreBusy)return false;taskBusy=true;$('add').disabled=true;renderTasks();
   try{const j=await call(path,body);state.tasks=j.tasks;inform('task-status','Guardado.');return true}
-  catch(e){inform('task-status',e.message,true);return false}
+  catch(e){inform('task-status',e.message,true);onError?.(e);return false}
   finally{taskBusy=false;$('add').disabled=false;renderTasks()}
 }
 $('chat').addEventListener('submit',async e=>{
