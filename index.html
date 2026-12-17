@@ -47,6 +47,18 @@
   <p id="guide-status" class="status" role="status"></p>
   <ul id="guide-list"></ul>
 </section>
+<section class="card" id="youtube" aria-labelledby="youtube-heading">
+  <h2 id="youtube-heading">Consultar un canal público de YouTube</h2>
+  <p id="youtube-help">Prueba @superdot-demo con datos ficticios. La consulta real requiere una clave configurada en el servidor y envía el @usuario a YouTube al pulsar Consultar.</p>
+  <form id="youtube-form" aria-describedby="youtube-help">
+    <label for="youtube-handle">Identificador del canal</label>
+    <input id="youtube-handle" placeholder="@superdot-demo" maxlength="31" required autocapitalize="off" spellcheck="false">
+    <label for="youtube-live"><input id="youtube-live" type="checkbox" disabled> Consultar YouTube en vivo</label>
+    <button id="youtube-submit" type="submit">Consultar canal</button>
+  </form>
+  <p id="youtube-status" class="status" role="status"></p>
+  <p id="youtube-result"></p>
+</section>
 <section class="card" aria-labelledby="export-heading">
   <h2 id="export-heading">Exportar datos</h2>
   <p id="export-privacy">El JSON incluye el texto de tus conversaciones guardadas y tus pendientes. Puede contener información privada. Guarda el archivo en un lugar seguro y revisa su contenido antes de compartirlo.</p>

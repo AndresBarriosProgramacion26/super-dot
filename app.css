@@ -37,3 +37,7 @@
 #guide-editor{width:min(92vw,500px);margin:auto;max-height:90vh;color:var(--ink)}
 #guide-editor fieldset{min-width:0;display:grid;gap:8px}
 #guide-editor input:not([type=checkbox]){width:100%}
+
+#youtube{margin-top:20px}
+#youtube-form{display:grid;gap:8px}
+#youtube-result{overflow-wrap:anywhere}

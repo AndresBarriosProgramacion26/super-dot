@@ -108,7 +108,7 @@ $('tasks').addEventListener('submit',async e=>{
 $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
 (async()=>{
   try{
-    const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;$('provider').replaceChildren();
+    const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;$('youtube-live').disabled=!cfg.youtube_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
     selectHint();renderMessages();renderTasks();$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
@@ -461,3 +461,38 @@ async function finishDemoWrite(step,keepDraft=false){
 $('demo-confirm').onclick=()=>finishDemoWrite('confirm');
 $('demo-edit').onclick=()=>finishDemoWrite('cancel',true);
 $('demo-cancel').onclick=()=>finishDemoWrite('cancel');
+
+const youtubeForm=$('youtube-form'), youtubeHandle=$('youtube-handle');
+const youtubeLive=$('youtube-live'), youtubeStatus='youtube-status', youtubeResult=$('youtube-result');
+let youtubeRevision=0;
+youtubeForm.addEventListener('input',()=>{
+  youtubeRevision++;
+  youtubeResult.replaceChildren();
+  inform(youtubeStatus,'');
+});
+youtubeForm.onsubmit=async event=>{
+  event.preventDefault();
+  const submit=$('youtube-submit');
+  if(submit.disabled)return;
+  const revision=++youtubeRevision, mode=youtubeLive.checked?'live':'demo';
+  submit.disabled=true;
+  youtubeResult.replaceChildren();
+  inform(youtubeStatus,mode==='demo'?'Consultando datos ficticios…':'Consultando YouTube…');
+  try{
+    const {channel}=await call('/api/tools/youtube',{handle:youtubeHandle.value.trim(),mode});
+    if(revision!==youtubeRevision)return;
+    if(!channel){
+      inform(youtubeStatus,mode==='demo'?'Canal ficticio no encontrado. Prueba @superdot-demo.':'Canal público no encontrado.');
+      return;
+    }
+    const link=document.createElement(mode==='demo'?'span':'a');
+    if(mode==='live')link.href=channel.url;
+    link.textContent=channel.url;
+    youtubeResult.append(channel.name,' · ',channel.id,' · ',link);
+    inform(youtubeStatus,mode==='demo'?'Resultado ficticio de demostración.':'Canal público encontrado.');
+  }catch(error){
+    if(revision===youtubeRevision)inform(youtubeStatus,error.message,true);
+  }finally{
+    submit.disabled=false;
+  }
+};
