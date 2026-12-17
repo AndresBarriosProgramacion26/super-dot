@@ -1,8 +1,10 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -118,6 +120,39 @@ class AppTests(unittest.TestCase):
                 "schema_version": 1, "messages": [{"provider": "demo", "role": "user", "content": "Ensayo"}], "tasks": [],
             })
         self.assertEqual(self.state.read_bytes(), before)
+
+    def test_reminders_cancel_and_recover_after_restart_without_browser_requests(self):
+        now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
+        server = self.serve(create_server(0, self.state, self.env, clock=lambda: now[0]))
+        path = "/api/reminders"
+        due = "2030-01-01T12:01:00Z"
+        for body in ({"title": " ", "due": due}, {"title": "A", "due": "bad"},
+                     {"title": "A", "due": "2030-01-01T11:59:00Z"}):
+            self.assertEqual(self.api(path, body, app=server)[0], 400)
+        status, data = self.api(path, {"title": " Aviso de ensayo ", "due": due}, app=server)
+        self.assertEqual(status, 200)
+        first = data["reminders"][0]
+        self.assertEqual(first["title"], "Aviso de ensayo")
+        self.assertEqual(first["status"], "scheduled")
+        self.assertNotIn("reminders", self.api("/api/export", app=server)[1])
+        status, data = self.api(path, {"title": "Cancelar este", "due": due}, app=server)
+        self.assertEqual(status, 200)
+        second = data["reminders"][1]
+        self.assertEqual(self.api(path + "/cancel", {"id": second["id"]}, app=server)[0], 200)
+        self.assertEqual(self.api(path + "/cancel", {"id": second["id"]}, app=server)[0], 400)
+        server.shutdown()
+
+        now[0] = datetime(2030, 1, 1, 12, 5, tzinfo=timezone.utc)
+        self.serve(create_server(0, self.state, self.env, clock=lambda: now[0]))
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            rows = json.loads(self.state.read_bytes())["reminders"]
+            if rows[0]["status"] == "delivered":
+                break
+            time.sleep(0.02)
+        self.assertEqual(rows[0], {**first, "status": "delivered", "delivered_at": "2030-01-01T12:05:00Z"})
+        self.assertEqual(rows[1], {**second, "status": "cancelled"})
+        self.assertEqual(self.calls, [])
 
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])

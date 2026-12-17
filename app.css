@@ -7,3 +7,10 @@
 
 [aria-labelledby="export-heading"]{margin-top:20px}
 [aria-labelledby="export-heading"] a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline}
+
+[aria-labelledby="reminders-heading"]{margin-top:20px}
+#reminder-form{display:grid;gap:10px;justify-items:start}
+#reminder-form label,#reminder-form input{width:100%;min-width:0}
+#reminder-form button,#reminder-list button{min-height:44px}
+#reminder-list{list-style:none;padding:0;display:grid;gap:10px}
+#reminder-list li{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:6px;justify-items:start;overflow-wrap:anywhere}

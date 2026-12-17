@@ -29,6 +29,10 @@ Las claves deben quedarse en el entorno del servidor. No las pongas en el códig
 
 En **Mis pendientes**, elige **Editar** junto a la tarea. Puedes cambiar el título o la fecha y hora, o usar **Quitar fecha**. **Guardar** conserva el estado de completado; **Cancelar** o **Esc** dejan el pendiente como estaba. Los cambios quedan en el mismo archivo local.
 
+## Programar un recordatorio local
+
+Escribe el aviso y su fecha en **Recordatorios locales**. Puedes cancelar uno que siga programado. El servidor registra la entrega a la hora indicada incluso con la pestaña cerrada, mientras siga encendido. Si estuvo apagado, registrará los vencidos al reiniciar. Vuelve al tablero para ver el recibo, con la hora programada y la hora real. No usa IA ni envía notificaciones del sistema o correo. La copia JSON de chats y pendientes todavía no incluye recordatorios.
+
 ## Exportar una copia local
 
 En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las conversaciones y pendientes conservados. No contiene la configuración ni las claves del servidor, pero sí el texto que escribiste y las respuestas guardadas: almacénala en privado y revísala antes de compartirla. Esta versión solo exporta; todavía no restaura copias.
@@ -37,7 +41,7 @@ En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las c
 
 - Cada proveedor recibe solo sus mensajes recientes. Ninguno recibe tus pendientes. No se cambia de proveedor automáticamente.
 - Se conservan hasta 200 mensajes en total y 500 pendientes. El archivo local `superdot-data/state.json` no se cifra; haz copia si lo necesitas y no lo subas a Git. `SUPERDOT_STATE_PATH` permite cambiar su ubicación y `SUPERDOT_PORT` cambia el puerto.
-- Las fechas son referencias visibles en el tablero: no envían notificaciones en segundo plano. La app no usa el correo, no ejecuta comandos y no actúa por fuera del chat. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
+- Las fechas de los pendientes son referencias; programa los avisos en **Recordatorios locales**. La app no usa el correo, no ejecuta comandos y no actúa por fuera del chat. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
 - El servidor solo acepta conexiones de la propia máquina. Para conectarlo desde otro equipo haría falta añadir autenticación y un despliegue seguro antes de abrir el acceso.
 
 ## Verificar

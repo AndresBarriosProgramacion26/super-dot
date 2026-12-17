@@ -4,8 +4,9 @@ import mimetypes
 import os
 import tempfile
 import threading
+import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -80,7 +81,14 @@ def export_snapshot(data):
     }
 
 
-def create_server(port=8765, state_path=None, env=None, public=None):
+def utc_instant(value):
+    if not isinstance(value, str) or len(value) > 35 or "T" not in value or not value.endswith("Z"):
+        raise ValueError("Usa una fecha y hora válida.")
+    return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None):
+    clock = clock or (lambda: datetime.now(timezone.utc))
     env = os.environ if env is None else env
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
     public = Path(public or Path(__file__).parent)
@@ -106,6 +114,43 @@ def create_server(port=8765, state_path=None, env=None, public=None):
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
+
+    next_due = None  # None requests a refresh; no pending jobs use datetime.max.
+    no_due = datetime.max.replace(tzinfo=timezone.utc)
+
+    class LocalServer(ThreadingHTTPServer):
+        last_tick = float("-inf")
+
+        def service_actions(self):
+            # This runs while the local server is on, even without any browser open.
+            nonlocal next_due
+            monotonic = time.monotonic()
+            if monotonic - self.last_tick < 1:
+                return
+            self.last_tick = monotonic
+            with lock:
+                now = clock()
+                if next_due is not None and now < next_due:
+                    return
+                try:
+                    data = load()
+                    future = []
+                    changed = False
+                    for job in data.get("reminders", []):
+                        if job["status"] != "scheduled":
+                            continue
+                        due = utc_instant(job["due"])
+                        if due <= now:
+                            job.update(status="delivered", delivered_at=now.isoformat().replace("+00:00", "Z"))
+                            changed = True
+                        else:
+                            future.append(due)
+                    if changed:
+                        save(data)
+                    next_due = min(future, default=no_due)
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    # Do not overwrite unreadable state, and let a later tick retry.
+                    next_due = None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -138,6 +183,13 @@ def create_server(port=8765, state_path=None, env=None, public=None):
             if not self.authorize():
                 return
             path = urlsplit(self.path).path
+            if path == "/api/reminders":
+                try:
+                    with lock:
+                        reminders = load().get("reminders", [])
+                    return self.output({"reminders": reminders})
+                except (OSError, ValueError, AttributeError):
+                    return self.output({"error": "No fue posible leer los recordatorios."}, 500)
             if path == "/api/config":
                 return self.output({"providers": providers(env)})
             if path == "/api/export" and self.headers.get("Sec-Fetch-Site") not in {None, "same-origin", "none"}:
@@ -161,10 +213,11 @@ def create_server(port=8765, state_path=None, env=None, public=None):
             return self.output({"error": "No encontrado."}, 404)
 
         def do_POST(self):
+            nonlocal next_due
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit"}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel"}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -196,6 +249,33 @@ def create_server(port=8765, state_path=None, env=None, public=None):
                     return self.output(data)
                 with lock:
                     data = load()
+                    if route in {"/api/reminders", "/api/reminders/cancel"}:
+                        jobs = data.get("reminders", [])
+                        if route == "/api/reminders":
+                            title, due = inp.get("title"), inp.get("due")
+                            if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
+                                raise ValueError("Escribe un recordatorio de 1 a 120 caracteres.")
+                            instant = utc_instant(due)
+                            if instant <= clock():
+                                raise ValueError("Elige una fecha y hora futuras.")
+                            scheduled = [job for job in jobs if job["status"] == "scheduled"]
+                            if len(scheduled) >= 100:
+                                raise ValueError("Ya hay 100 recordatorios programados.")
+                            # Trim older receipts on creation without dropping scheduled work.
+                            finished = [job for job in jobs if job["status"] != "scheduled"][-100:]
+                            jobs = finished + scheduled + [{
+                                "id": uuid.uuid4().hex, "title": title.strip(),
+                                "due": instant.isoformat().replace("+00:00", "Z"), "status": "scheduled",
+                            }]
+                        else:
+                            job = next((j for j in jobs if j["id"] == inp.get("id")), None)
+                            if job is None or job["status"] != "scheduled":
+                                raise ValueError("Ese recordatorio ya no está programado.")
+                            job["status"] = "cancelled"
+                        data["reminders"] = jobs
+                        save(data)
+                        next_due = None
+                        return self.output({"reminders": jobs})
                     if route in {"/api/tasks", "/api/tasks/edit"}:
                         title, due = inp.get("title"), inp.get("due", "")
                         if not isinstance(title, str) or not title.strip() or len(title) > 120:
@@ -230,7 +310,7 @@ def create_server(port=8765, state_path=None, env=None, public=None):
             except (OSError, KeyError, TypeError):
                 return self.output({"error": "No fue posible guardar o leer tus datos locales."}, 500)
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return LocalServer(("127.0.0.1", port), Handler)
 
 
 if __name__ == "__main__":
