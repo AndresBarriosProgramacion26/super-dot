@@ -200,7 +200,7 @@ def check_tools(browser, url, calls, watch_page):
         page = browser.new_page(viewport={"width": width, "height": 844})
         watch_page(page)
         page.goto(url + "/")
-        repo = page.get_by_label("Repositorio público")
+        repo = page.get_by_label("Repositorio público", exact=True)
         submit = page.get_by_role("button", name="Consultar GitHub")
         selected = f"Example/Repo-{width}"
         repo.fill(selected)
@@ -220,7 +220,33 @@ def check_tools(browser, url, calls, watch_page):
         expect(repo).to_have_value(selected)
         expect(repo).to_be_focused()
         assert len(calls) == count, "Reusing a guide must not call GitHub silently"
-        page.get_by_role("button", name=f"Quitar guía de {selected}").press("Enter")
+        edit = page.get_by_role("button", name=f"Revisar y editar guía de {selected}")
+        edit.press("Enter")
+        dialog = page.locator("#guide-editor")
+        title = dialog.get_by_label("Título de la guía")
+        expect(title).to_be_focused()
+        assert len(calls) == count
+        title.fill("<b>Guía editada</b>")
+        dialog.get_by_label("Revisar las estrellas").uncheck()
+        changed = selected + "-New"
+        dialog.get_by_label("Repositorio de la guía").fill(changed)
+        save = dialog.get_by_role("button", name="Guardar cambios")
+        save.press("Enter")
+        expect(dialog.get_by_role("status")).to_contain_text("Verifica el nuevo repositorio")
+        assert len(calls) == count
+        dialog.get_by_role("button", name="Verificar nuevo repositorio en GitHub").press("Enter")
+        expect(dialog.get_by_role("status")).to_have_text("Nuevo repositorio verificado.")
+        save.press("Enter")
+        expect(dialog).to_be_hidden()
+        page.reload()
+        page.get_by_role("button", name=f"Revisar y editar guía de {changed}").press("Enter")
+        expect(title).to_have_value("<b>Guía editada</b>")
+        expect(dialog.get_by_label("Revisar las estrellas")).not_to_be_checked()
+        title.press("Escape")
+        expect(dialog).to_be_hidden()
+        assert calls[count:] == [changed]
+        expect(page.locator("#guide-list b")).to_have_count(0)
+        page.get_by_role("button", name=f"Quitar guía de {changed}").press("Enter")
         expect(page.locator("#guide-list li")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.close()
@@ -356,7 +382,9 @@ def main():
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
                 check_demo_write(browser, url, watch_page)
-                assert tool_calls == ["Example/Repo-390", "Example/Repo-1280"]
+                assert tool_calls == ["Example/Repo-390", "Example/Repo-390-New",
+                                      "Example/Repo-1280", "Example/Repo-1280-New"]
+                print("Guides: review, edit, verify, reload and delete at 390/1280px")
                 assert not errors and not remote, (errors, remote)
                 browser.close()
         finally:
