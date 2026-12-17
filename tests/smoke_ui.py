@@ -283,6 +283,47 @@ def check_tool_catalog(browser, url, watch_page):
         print(f"Tools catalog: keyboard filter, local status and no writes at {width}px")
 
 
+def check_connector_drafts(browser, url, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        page.goto(url)
+        field = page.get_by_label("Nombre o URL de documentación")
+        feedback = page.locator("#connector-feedback")
+        selection = page.get_by_label("Borrador guardado")
+        approve = page.get_by_role("button", name="Confirmar actividades simuladas")
+        state = page.locator("#connector-state")
+        field.fill("https://otro.invalid")
+        field.press("Enter")
+        expect(feedback).to_contain_text("Sin verificar.")
+        field.fill("Agenda Demo" if width == 390 else "https://docs.agenda-demo.example/v1/conector")
+        field.press("Enter")
+        expect(state).to_contain_text("Sin aprobar")
+        expect(page.locator("#connector-source")).to_contain_text("Agenda Demo v1")
+        draft_id = selection.input_value()
+        expect(page.locator("#connector-review-title")).to_be_focused()
+        approve.press("Enter")
+        expect(state).to_contain_text("Aprobado en Demo")
+        page.get_by_role("checkbox", name="Consultar disponibilidad ficticia", exact=False).press("Space")
+        expect(state).to_contain_text("Cambios sin guardar")
+        expect(approve).to_be_disabled()
+        page.get_by_role("button", name="Guardar actividades").press("Enter")
+        expect(state).to_contain_text("Sin aprobar")
+        approve.press("Enter")
+        expect(state).to_contain_text("Aprobado en Demo")
+        page.get_by_role("button", name="Revocar aprobación simulada").press("Enter")
+        expect(state).to_contain_text("Aprobación simulada revocada")
+        page.reload()
+        expect(selection.locator(f'option[value="{draft_id}"]')).to_have_count(1)
+        selection.focus()
+        selection.press("End")
+        expect(state).to_contain_text("Aprobación simulada revocada")
+        expect(approve).to_be_disabled()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.close()
+        print(f"Connector drafts: keyboard, unknown URL, scope, revoke and reload at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -477,6 +518,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
+                check_connector_drafts(browser, url, watch_page)
                 check_tool_catalog(browser, url, watch_page)
                 check_catalog_failure(browser, url, watch_page)
                 check_youtube_demo(browser, url, watch_page)
