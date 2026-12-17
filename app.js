@@ -108,7 +108,7 @@ $('tasks').addEventListener('submit',async e=>{
 $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
 (async()=>{
   try{
-    const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
+    const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;setCatalogStatus('public',true);setCatalogStatus('youtube',cfg.youtube_enabled);setCatalogStatus('discord',cfg.discord_enabled);$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
     selectHint();renderMessages();renderTasks();$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
@@ -534,3 +534,75 @@ discordForm.onsubmit=async event=>{
     submit.disabled=false;
   }
 };
+
+function filterCatalog(){
+  const selected=$('catalog-filter').value;
+  for(const entry of $('catalog-items').children){
+    entry.hidden=Boolean(selected&&entry.dataset.status!==selected);
+  }
+}
+function setCatalogStatus(tool,enabled){
+  const label=$('catalog-'+tool);
+  label.textContent=enabled===null?'Sin verificar':enabled?'Listo':'Requiere configuración';
+  label.closest('li').dataset.status=label.textContent;
+  filterCatalog();
+}
+$('catalog-filter').onchange=filterCatalog;
+
+const accountStart=$('github-account-start'), accountPoll=$('github-account-poll');
+const accountDisconnect=$('github-account-disconnect'), accountStatus='github-account-status';
+let accountBusy=false, accountTimer, expiryTimer;
+function renderAccount(account){
+  clearTimeout(accountTimer);
+  clearTimeout(expiryTimer);
+  if(account.expires_in>0){
+    expiryTimer=setTimeout(()=>{
+      $('github-account-device').hidden=true;
+      $('github-account-code').textContent='';
+      inform(accountStatus,'Comprobando la vigencia de la sesión…');
+      accountAction();
+    },account.expires_in*1000);
+  }
+  setCatalogStatus('github',account.status==='error'?null:account.enabled);
+  const pending=account.status==='pending', connected=account.status==='connected';
+  accountStart.disabled=!account.enabled||pending||connected;
+  accountPoll.disabled=account.retry_in>0;
+  $('github-account-device').hidden=!pending;
+  $('github-account-code').textContent=pending?account.user_code:'';
+  accountDisconnect.hidden=!pending&&!connected;
+  accountDisconnect.disabled=false;
+  const statuses={
+    disconnected:account.enabled?'Cuenta desconectada.':'Requiere configurar una GitHub App en el servidor.',
+    pending:'Esperando autorización en GitHub.',
+    connected:'Identidad verificada: '+account.login,
+    expired:'La conexión o el código caducó. Inicia otra autorización.',
+    error:'La autorización no se completó.'
+  };
+  inform(accountStatus,account.message||statuses[account.status],account.status==='error');
+  if(pending&&account.retry_in>0){
+    accountTimer=setTimeout(()=>{if(!accountBusy)accountPoll.disabled=false},account.retry_in*1000);
+  }
+}
+async function accountAction(action){
+  if(accountBusy)return;
+  accountBusy=true;
+  for(const button of [accountStart,accountPoll,accountDisconnect])button.disabled=true;
+  try{
+    const account=action?await call('/api/github-account/'+action,{}):await call('/api/github-account');
+    renderAccount(account);
+    if(action){
+      if(account.status==='pending')$('github-account-device').querySelector('a').focus();
+      else if(account.status==='connected')accountDisconnect.focus();
+      else accountStart.focus();
+    }
+  }catch(error){
+    renderAccount({status:'error',enabled:false});
+    inform(accountStatus,'No se pudo verificar la sesión local. Recarga para volver a comprobarla.',true);
+  }finally{
+    accountBusy=false;
+  }
+}
+accountStart.onclick=()=>accountAction('start');
+accountPoll.onclick=()=>accountAction('poll');
+accountDisconnect.onclick=()=>accountAction('disconnect');
+accountAction();

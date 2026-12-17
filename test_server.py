@@ -486,6 +486,71 @@ class AppTests(unittest.TestCase):
             self.assertEqual(seen, [("GET", "/channels/" + value, "Bot " + token) for value in ids[:-1]])
             self.assertFalse(self.state.exists())
 
+    def test_github_account_device_flow_local_origin_and_lifecycle(self):
+        from server import GITHUB_DEVICE_URL, GITHUB_TOKEN_URL, GITHUB_IDENTITY_URL
+        prefix = "/api/github-account"
+        client = "SyntheticAppId123"
+        device = "synthetic_device_code"
+        access = "synthetic_access_token"
+        refresh = "synthetic_refresh_token"
+        started = {"device_code": device, "user_code": "ABCD-1234", "expires_in": 90,
+                   "interval": 5, "verification_uri": "https://example.invalid"}
+        issued = {"access_token": access, "refresh_token": refresh, "token_type": "bearer", "expires_in": 20}
+        now = [100]
+        env = {"SUPERDOT_GITHUB_APP_CLIENT_ID": client}
+        app = self.serve(create_server(0, self.state, env, account_clock=lambda: now[0]))
+        origin = f"http://127.0.0.1:{app.server_port}"
+
+        def status(target=app):
+            return self.api(prefix, app=target)[1]
+
+        def action(name, headers=None):
+            code, payload = self.api(prefix + "/" + name, {},
+                                     {"Origin": origin} if headers is None else headers, app=app)
+            for value in (client, device, access, refresh, "example.invalid"):
+                self.assertNotIn(value, json.dumps(payload))
+            return code, payload
+
+        with patch("server.github_account_request", side_effect=[
+            started, {"error": "authorization_pending"}, {"error": "slow_down", "interval": 12},
+            issued, {"login": "Cuenta-Simulada", "private": access},
+            started, {"error": "access_denied", "error_description": access}, started,
+        ]) as transport:
+            self.assertEqual(status()["status"], "disconnected")
+            for headers in ({}, {"Sec-Fetch-Site": "cross-site"}, {"Origin": origin, "Sec-Fetch-Site": "cross-site"},
+                            {"Origin": origin, "Host": "example.invalid"}, {"Origin": "https://example.invalid"}):
+                self.assertEqual(action("start", headers)[0], 403)
+            transport.assert_not_called()
+            pending = action("start")[1]
+            self.assertEqual((pending["user_code"], pending["activation_url"]), ("ABCD-1234", "https://github.com/login/device"))
+            self.assertEqual(action("start")[1], pending)
+            self.assertEqual(action("poll")[1]["retry_in"], 5)
+            self.assertEqual(transport.call_count, 1)
+            now[0] = 105
+            self.assertEqual(action("poll")[1]["status"], "pending")
+            now[0] = 110
+            self.assertEqual(action("poll")[1]["retry_in"], 12)
+            now[0] = 121
+            self.assertEqual(action("poll")[1]["retry_in"], 1)
+            now[0] = 122
+            self.assertEqual(action("poll")[1], {"enabled": True, "status": "connected", "login": "Cuenta-Simulada", "expires_in": 20})
+            self.assertEqual([call.args[0] for call in transport.call_args_list],
+                             [GITHUB_DEVICE_URL, GITHUB_TOKEN_URL, GITHUB_TOKEN_URL, GITHUB_TOKEN_URL, GITHUB_IDENTITY_URL])
+            self.assertEqual(transport.call_args.kwargs, {"token": access})
+            new_server = self.serve(create_server(0, self.state, env))
+            self.assertEqual(status(new_server)["status"], "disconnected")
+            self.assertEqual(action("disconnect")[1]["status"], "disconnected")
+            self.assertEqual(transport.call_count, 5)
+            self.assertEqual(action("start")[1]["status"], "pending")
+            now[0] = 127
+            self.assertEqual(action("poll")[1]["status"], "error")
+            self.assertEqual(action("start")[1]["status"], "pending")
+            now[0] = 217
+            self.assertEqual(action("poll")[1]["status"], "expired")
+            self.assertEqual(transport.call_count, 8)
+            self.assertFalse(self.state.exists())
+            self.assertNotIn("github", json.dumps(self.api("/api/export", app=app)[1]))
+
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
         for path in ("/app.js", "/app.css"):

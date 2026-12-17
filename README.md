@@ -85,3 +85,32 @@ node --check app.js  # opcional, si tienes Node.js
 ```
 
 La suite no necesita cuentas ni hace cargos: simula las APIs y verifica persistencia, privacidad y errores. Licencia [MIT](LICENSE).
+
+## Cuenta de GitHub y próximas mejoras
+
+Para conectar una cuenta, un administrador local configura
+`SUPERDOT_GITHUB_APP_CLIENT_ID` con el Client ID de una GitHub App que tenga
+habilitado el flujo de dispositivo. Desde **Iniciar autorización**, abre la
+página oficial de GitHub e introduce el código mostrado. Después pulsa
+**Comprobar autorización**. La lectura actual verifica solo el nombre de usuario.
+Super Dot mantiene una sesión por servidor, en memoria, que caduca y se pierde
+al reiniciar. **Desconectar de Super Dot** borra la sesión local. La autorización
+remota se gestiona en la configuración de GitHub.
+
+[Documentación de autorización de GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+
+1. Catálogo local con capacidades, requisitos y estado.
+2. Autorización oficial de una GitHub App mediante código de dispositivo.
+3. Lectura autorizada. La identidad es el primer paso. Las instalaciones autorizadas quedan pendientes.
+4. Desconexión local y caducidad de la sesión.
+5. Identidad de Discord mediante OAuth oficial con el alcance `identify`.
+6. Revisión de permisos e instalación oficial del bot como paso separado de la identidad de Discord.
+7. Interfaz extensible para conectores con capacidades declaradas.
+8. Estudio de documentación oficial para proponer borradores declarativos.
+9. Revisión humana explícita antes de activar un conector.
+10. Pruebas simuladas y diagnóstico por conector.
+
+Los puntos 5–10 son trabajo futuro. Para Discord se prevén OAuth y un bot
+oficial, sin copiar sesiones ni automatizar cuentas personales. Los borradores
+tratan las páginas como datos y requieren revisión antes de cualquier
+activación, instalación, acceso a credenciales o ejecución.

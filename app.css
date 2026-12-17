@@ -45,3 +45,9 @@
 #discord{margin-top:20px}
 #discord-form{display:grid;gap:8px}
 #discord-result dd{margin:0 0 8px;overflow-wrap:anywhere}
+
+#tool-catalog,#github-account{margin-top:20px}
+#catalog-items{padding-inline-start:24px}
+#catalog-items p{margin:4px 0 12px}
+#github-account-device{margin:12px 0}
+#github-account-device a{display:inline-block;margin:0 12px 8px 0}

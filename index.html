@@ -32,6 +32,31 @@
   <p id="reminder-count" role="status"></p>
   <ul id="reminder-list"></ul>
 </section>
+<section class="card" id="tool-catalog" aria-labelledby="catalog-heading">
+  <h2 id="catalog-heading">Catálogo de herramientas</h2>
+  <label for="catalog-filter">Filtrar por estado</label>
+  <select id="catalog-filter"><option value="">Todas</option><option>Sin verificar</option><option>Listo</option><option>Demo</option><option>Requiere configuración</option></select>
+  <ul id="catalog-items">
+    <li data-status="Sin verificar"><a href="#github-repository">GitHub público</a> · <strong id="catalog-public">Sin verificar</strong><p>Lee un repositorio público por propietario y nombre. Disponible sin cuenta.</p></li>
+    <li data-status="Sin verificar"><a href="#github-account-heading">Cuenta de GitHub</a> · <strong id="catalog-github">Sin verificar</strong><p>Verifica tu identidad con una GitHub App configurada en el servidor.</p></li>
+    <li data-status="Sin verificar"><a href="#youtube-handle">YouTube</a> · <strong id="catalog-youtube">Sin verificar</strong><p>Consulta metadatos públicos por @usuario. Demo disponible. La consulta en vivo requiere configuración del servidor.</p></li>
+    <li data-status="Sin verificar"><a href="#discord-channel">Discord</a> · <strong id="catalog-discord">Sin verificar</strong><p>Consulta metadatos por ID de canal. Demo disponible. La consulta en vivo requiere un bot y una lista local permitida.</p></li>
+    <li data-status="Demo"><a href="#demo-destination">Escritura simulada</a> · <strong>Demo</strong><p>Usa destino y texto ficticios para emitir un recibo local tras confirmar.</p></li>
+  </ul>
+</section>
+<section class="card" id="github-account" aria-labelledby="github-account-heading">
+  <h2 id="github-account-heading" tabindex="-1">Autorizar una cuenta de GitHub</h2>
+  <p>La autorización ocurre en GitHub. Super Dot usa la cuenta para verificar el nombre de usuario.</p>
+  <p id="github-account-status" class="status" role="status">Comprobando configuración local…</p>
+  <button id="github-account-start" type="button" disabled>Iniciar autorización</button>
+  <div id="github-account-device" hidden>
+    <p>Código de activación <strong id="github-account-code"></strong></p>
+    <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Abrir activación oficial de GitHub</a>
+    <button id="github-account-poll" type="button">Comprobar autorización</button>
+  </div>
+  <button id="github-account-disconnect" type="button" hidden>Desconectar de Super Dot</button>
+  <p>Desconectar elimina el acceso local. Puedes retirar la autorización en GitHub desde la configuración de tu cuenta.</p>
+</section>
 <section class="card" aria-labelledby="tools-heading">
   <h2 id="tools-heading">Herramientas y guías</h2>
   <p id="github-help">Solo lectura. Al pulsar Consultar se envía a la API pública de GitHub únicamente el identificador del repositorio. No necesita token ni modifica GitHub.</p>
