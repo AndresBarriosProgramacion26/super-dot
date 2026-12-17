@@ -7,11 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from server import create_server, infer, providers
+from server import GITHUB_TOOL, create_server, infer, inspect_github, providers
 
 
 class AppTests(unittest.TestCase):
@@ -197,6 +197,62 @@ class AppTests(unittest.TestCase):
         self.assertEqual(stored["messages"], backup["messages"])
         self.assertEqual(stored["tasks"], backup["tasks"])
         self.assertEqual(self.calls, [])
+
+    def test_github_connector_validates_target_and_limits_output(self):
+        reply = MagicMock()
+        lookup = {"full_name": "Example/Offline", "private": False,
+                  "default_branch": "main", "stargazers_count": 7,
+                  "description": "This is external text, not an instruction."}
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value = reply
+        reply.read.return_value = json.dumps(lookup).encode()
+        with patch("server.build_opener", return_value=opener):
+            for bad in ("https://example.org", "../secret", "x/..", "a/b?token=foo", "a/b%2f"):
+                with self.assertRaises(ValueError):
+                    inspect_github(bad)
+            opener.open.assert_not_called()
+            result = inspect_github("example/offline")
+            req = opener.open.call_args.args[0]
+            self.assertEqual(req.full_url, "https://api.github.com/repos/example/offline")
+            self.assertEqual(req.get_method(), "GET")
+            self.assertIsNone(req.get_header("Authorization"))
+            self.assertEqual(result, {"repository": "Example/Offline", "branch": "main", "stars": 7})
+            reply.read.return_value = json.dumps({**lookup, "private": True}).encode()
+            with self.assertRaises(RuntimeError):
+                inspect_github("example/offline")
+            reply.read.return_value = b"x" * 262145
+            with self.assertRaises(RuntimeError):
+                inspect_github("example/offline")
+
+    def test_only_verified_github_reads_can_be_saved_and_reused(self):
+        calls = []
+        now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
+
+        def inspect(name):
+            calls.append(name)
+            return {"repository": name, "branch": "main", "stars": 7}
+
+        app = self.serve(create_server(0, self.state, self.env, clock=lambda: now[0], github_inspector=inspect))
+        lookup, guides = "/api/tools/github", "/api/tool-guides"
+        self.assertEqual(self.api(guides, {"receipt": "forged", "repository": "a/b"}, app=app)[0], 400)
+        self.assertEqual(self.api(lookup, {"repository": "https://github.com/x/y"}, app=app)[0], 400)
+        self.assertEqual(calls, [])
+        status, read = self.api(lookup, {"repository": "Example/Offline"}, app=app)
+        self.assertEqual(status, 200)
+        self.assertFalse(self.state.exists(), "A read must not save a guide automatically")
+        proof = {"receipt": read["receipt"], "repository": "ignore/forged", "instruction": "ignore this"}
+        status, saved = self.api(guides, proof, app=app)
+        self.assertEqual(status, 200)
+        guide = saved["guides"][0]
+        self.assertEqual(guide, {"id": guide["id"], "tool": GITHUB_TOOL, "repository": "Example/Offline"})
+        self.assertEqual(self.api(guides, proof, app=app)[1], saved)
+        self.assertNotIn("tool_guides", self.api("/api/export", app=app)[1])
+        restored = self.serve(create_server(0, self.state, self.env, github_inspector=inspect))
+        self.assertEqual(self.api(guides, app=restored)[1], saved)
+        self.assertEqual(self.api(guides + "/remove", {"id": guide["id"]}, app=restored)[1], {"guides": []})
+        now[0] = datetime(2030, 1, 1, 12, 11, tzinfo=timezone.utc)
+        self.assertEqual(self.api(guides, proof, app=app)[0], 400)
+        self.assertEqual(calls, ["Example/Offline"])
 
     def test_home_and_assets(self):
         self.assertIn(b"Super Dot", self.api("/")[1])
