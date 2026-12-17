@@ -20,3 +20,11 @@
 .restore input{margin-top:6px}
 #restore-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #restore-cancel{color:var(--ink);background:transparent;border:1px solid var(--line)}
+
+[aria-labelledby="tools-heading"]{margin-top:20px;overflow-wrap:anywhere}
+#github-form{display:grid;gap:10px;justify-items:start}
+#github-form label{width:100%}
+#github-result a{color:var(--mint)}
+#guide-list{padding:0;list-style:none}
+#guide-list li{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:8px}
+#guide-list li div{display:flex;flex-wrap:wrap;gap:8px}

@@ -3,14 +3,16 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import tempfile
 import threading
 import time
 import uuid
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -137,13 +139,60 @@ def validate_backup(backup):
     return backup
 
 
-def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None):
+GITHUB_TOOL = "github.repo.inspect.v1"
+REPOSITORY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
+
+
+def validate_repository(value):
+    if not isinstance(value, str) or not REPOSITORY_NAME.fullmatch(value) or value.split("/")[1] in {".", ".."}:
+        raise ValueError("Usa el formato propietario/repositorio de GitHub, sin enlaces ni claves.")
+    return value
+
+
+def inspect_github(repository):
+    repository = validate_repository(repository)
+    request = Request("https://api.github.com/repos/" + repository, headers={
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2026-03-10",
+        "User-Agent": "SuperDot-local",
+    }, method="GET")
+    try:
+        with build_opener(NoRedirect()).open(request, timeout=8) as response:
+            raw = response.read(262145)
+        if len(raw) > 262144:
+            raise ValueError()
+        data = json.loads(raw)
+        name = validate_repository(data.get("full_name"))
+        if data.get("private") is not False or name.lower() != repository.lower():
+            raise ValueError()
+        branch = data.get("default_branch")
+        stars = data.get("stargazers_count")
+        if not isinstance(branch, str) or not branch or len(branch) > 250 or type(stars) is not int or stars < 0:
+            raise ValueError()
+        canonical_json([name, branch])
+        return {"repository": name, "branch": branch, "stars": stars}
+    except HTTPError as exc:
+        try:
+            if exc.code == 404:
+                raise RuntimeError("GitHub no encontró ese repositorio público.") from None
+            if exc.code in {403, 429}:
+                raise RuntimeError("GitHub limitó o rechazó la consulta pública. Intenta más tarde.") from None
+            raise RuntimeError("GitHub no pudo responder a la consulta.") from None
+        finally:
+            exc.close()
+    except (OSError, ValueError, AttributeError, RecursionError):
+        raise RuntimeError("No fue posible comprobar el repositorio en GitHub.") from None
+
+
+def create_server(port=8765, state_path=None, env=None, public=None, *, clock=None, github_inspector=None):
+    github_inspector = github_inspector or inspect_github
     clock = clock or (lambda: datetime.now(timezone.utc))
     env = os.environ if env is None else env
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
     public = Path(public or Path(__file__).parent)
     lock = threading.Lock()
     chat_lock = threading.Lock()
+    tool_receipts = {}  # Short-lived proofs of successful reads; never persisted.
 
     def load():
         try:
@@ -240,6 +289,13 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     return self.output({"reminders": reminders})
                 except (OSError, ValueError, AttributeError):
                     return self.output({"error": "No fue posible leer los recordatorios."}, 500)
+            if path == "/api/tool-guides":
+                try:
+                    with lock:
+                        guides = load().get("tool_guides", [])
+                    return self.output({"guides": guides})
+                except (OSError, ValueError, AttributeError):
+                    return self.output({"error": "No fue posible leer las guías locales."}, 500)
             if path == "/api/config":
                 return self.output({"providers": providers(env)})
             if path == "/api/export" and self.headers.get("Sec-Fetch-Site") not in {None, "same-origin", "none"}:
@@ -267,7 +323,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *RESTORE_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", "/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove", *RESTORE_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -283,6 +339,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             except (ValueError, UnicodeError, TimeoutError, RecursionError):
                 return self.output({"error": "Solicitud JSON inválida o demasiado grande."}, 400)
             try:
+                if route in {"/api/tools/github", "/api/tool-guides", "/api/tool-guides/remove"}:
+                    return self.tool_action(route, inp)
                 if route in RESTORE_ROUTES:
                     return self.restore(route, inp)
                 if route == "/api/chat":
@@ -362,6 +420,45 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 return self.output({"error": str(exc)}, 400)
             except (OSError, KeyError, TypeError):
                 return self.output({"error": "No fue posible guardar o leer tus datos locales."}, 500)
+
+        def tool_action(self, route, request):
+            if route == "/api/tools/github":
+                repository = validate_repository(request.get("repository"))
+                result = github_inspector(repository)
+                receipt = uuid.uuid4().hex
+                with lock:
+                    now = clock()
+                    for key, (_, expires) in list(tool_receipts.items()):
+                        if expires <= now:
+                            del tool_receipts[key]
+                    if len(tool_receipts) >= 64:
+                        del tool_receipts[next(iter(tool_receipts))]
+                    tool_receipts[receipt] = (result["repository"], now + timedelta(minutes=10))
+                return self.output({"tool": GITHUB_TOOL, "result": result, "receipt": receipt})
+            with lock:
+                data = load()
+                guides = data.get("tool_guides", [])
+                if route == "/api/tool-guides/remove":
+                    key = request.get("id")
+                    remaining = [guide for guide in guides if guide["id"] != key]
+                    if len(remaining) == len(guides):
+                        raise ValueError("Esa guía ya no está guardada.")
+                    guides = remaining
+                else:
+                    receipt = request.get("receipt")
+                    proof = tool_receipts.get(receipt) if isinstance(receipt, str) else None
+                    if proof is None or proof[1] <= clock():
+                        raise ValueError("Vuelve a consultar GitHub antes de guardar una guía.")
+                    repository = proof[0]
+                    existing = next((guide for guide in guides if guide["repository"].lower() == repository.lower()), None)
+                    if existing:
+                        return self.output({"guides": guides})
+                    if len(guides) >= 20:
+                        raise ValueError("Ya hay 20 guías. Quita una antes de guardar otra.")
+                    guides = guides + [{"id": uuid.uuid4().hex, "tool": GITHUB_TOOL, "repository": repository}]
+                data["tool_guides"] = guides
+                save(data)
+            return self.output({"guides": guides})
 
         def restore(self, route, request):
             backup = validate_backup(request.get("backup"))

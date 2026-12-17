@@ -127,9 +127,48 @@ def check_restore(browser, url, state_path, watch_page):
         page.close()
 
 
+def check_tools(browser, url, calls, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        page.goto(url + "/")
+        repo = page.get_by_label("Repositorio público")
+        submit = page.get_by_role("button", name="Consultar GitHub")
+        selected = f"Example/Repo-{width}"
+        repo.fill(selected)
+        submit.press("Enter")
+        status = page.locator("#github-status")
+        expect(status).to_have_text("Repositorio público verificado.")
+        result = page.locator("#github-result")
+        expect(result).to_contain_text("<b>main</b>")
+        expect(result.locator("b")).to_have_count(0)
+        expect(result.get_by_role("link", name=selected)).to_have_attribute("href", "https://github.com/" + selected)
+        expect(page.locator("#guide-list li")).to_have_count(0)
+        page.get_by_role("button", name="Guardar como guía local").press("Enter")
+        expect(page.locator("#guide-status")).to_have_text("Guía guardada en este equipo.")
+        count = len(calls)
+        page.reload()
+        page.get_by_role("button", name=f"Reutilizar guía de {selected}").press("Enter")
+        expect(repo).to_have_value(selected)
+        expect(repo).to_be_focused()
+        assert len(calls) == count, "Reusing a guide must not call GitHub silently"
+        page.get_by_role("button", name=f"Quitar guía de {selected}").press("Enter")
+        expect(page.locator("#guide-list li")).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.close()
+
+
 def main():
     now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
-    with TemporaryDirectory() as tmp, create_server(0, Path(tmp) / "state.json", {}, clock=lambda: now[0]) as server:
+    tool_calls = []
+
+    def fake_github(repository):
+        tool_calls.append(repository)
+        return {"repository": repository, "branch": "<b>main</b>", "stars": 4}
+
+    with TemporaryDirectory() as tmp, create_server(
+        0, Path(tmp) / "state.json", {}, clock=lambda: now[0], github_inspector=fake_github
+    ) as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         url = f"http://127.0.0.1:{server.server_port}"
@@ -247,6 +286,8 @@ def main():
                     other.route("**/*", local_only)
 
                 check_restore(browser, url, state_path, watch_page)
+                check_tools(browser, url, tool_calls, watch_page)
+                assert tool_calls == ["Example/Repo-390", "Example/Repo-1280"]
                 assert not errors and not remote, (errors, remote)
                 browser.close()
         finally:

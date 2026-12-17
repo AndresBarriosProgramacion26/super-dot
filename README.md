@@ -44,6 +44,14 @@ En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las c
 - Las fechas de los pendientes son referencias; programa los avisos en **Recordatorios locales**. La app no usa el correo, no ejecuta comandos y no actúa por fuera del chat. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
 - El servidor solo acepta conexiones de la propia máquina. Para conectarlo desde otro equipo haría falta añadir autenticación y un despliegue seguro antes de abrir el acceso.
 
+## Herramientas y guías locales
+
+**Consultar GitHub** busca por `propietario/repositorio` en la [API oficial de repositorios públicos](https://docs.github.com/en/rest/repos/repos#get-a-repository). Es de solo lectura, no pide cuentas ni tokens y solo envía ese identificador a GitHub. No consulta archivos, historial privado ni permisos de una cuenta. GitHub puede limitar las peticiones sin autenticación.
+
+Tras una consulta correcta, **Guardar como guía local** almacena el identificador de la herramienta y del repositorio para reutilizarlo. No almacena texto de GitHub, claves ni instrucciones externas. Puedes eliminar cada guía; reutilizarla solo rellena el formulario y requiere pulsar **Consultar** de nuevo. Las guías no forman parte de la copia de chats y pendientes.
+
+Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. YouTube, Discord y la navegación de sitios nuevos todavía no están conectados. No se intenta eludir verificaciones de sitios.
+
 ## Verificar
 
 ```sh

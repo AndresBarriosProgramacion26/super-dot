@@ -32,6 +32,21 @@
   <p id="reminder-count" role="status"></p>
   <ul id="reminder-list"></ul>
 </section>
+<section class="card" aria-labelledby="tools-heading">
+  <h2 id="tools-heading">Herramientas y guías</h2>
+  <p id="github-help">Solo lectura. Al pulsar Consultar se envía a la API pública de GitHub únicamente el identificador del repositorio. No necesita token ni modifica GitHub.</p>
+  <form id="github-form" aria-describedby="github-help">
+    <label>Repositorio público<input id="github-repository" placeholder="propietario/repositorio" maxlength="140" required autocapitalize="off" spellcheck="false"></label>
+    <button type="submit" id="github-lookup">Consultar GitHub</button>
+  </form>
+  <p id="github-status" class="status" role="status"></p>
+  <p id="github-result"></p>
+  <button type="button" id="github-remember" hidden>Guardar como guía local</button>
+  <h3>Mis guías revisadas</h3>
+  <p id="guide-help">Reutilizar carga el formulario, pero no llama a GitHub hasta que confirmes la consulta.</p>
+  <p id="guide-status" class="status" role="status"></p>
+  <ul id="guide-list"></ul>
+</section>
 <section class="card" aria-labelledby="export-heading">
   <h2 id="export-heading">Exportar datos</h2>
   <p id="export-privacy">El JSON incluye el texto de tus conversaciones guardadas y tus pendientes. Puede contener información privada. Guarda el archivo en un lugar seguro y revisa su contenido antes de compartirlo.</p>

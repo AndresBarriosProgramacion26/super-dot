@@ -234,3 +234,66 @@ $('restore-apply').onclick=async()=>{
     restoreFile.focus();
   }
 };
+
+
+
+const githubRepo=$('github-repository'), rememberButton=$('github-remember');
+let githubReceipt=null, guideBusy=false;
+function renderGuides(guides){
+  const list=$('guide-list');
+  const hadFocus=list.contains(document.activeElement);
+  list.replaceChildren();
+  for(const guide of guides){
+    const row=document.createElement('li'), title=document.createElement('strong'), controls=document.createElement('div');
+    title.textContent=guide.repository;
+    const reuse=document.createElement('button');
+    reuse.type='button';reuse.textContent='Reutilizar';
+    reuse.setAttribute('aria-label','Reutilizar guía de '+guide.repository);
+    reuse.onclick=()=>{
+      clearLookup();
+      githubRepo.value=guide.repository;githubRepo.focus();
+      inform('guide-status','Guía cargada. Pulsa Consultar GitHub si quieres volver a verificar.');
+    };
+    const remove=document.createElement('button');
+    remove.type='button';remove.textContent='Quitar guía';
+    remove.setAttribute('aria-label','Quitar guía de '+guide.repository);
+    remove.onclick=()=>saveGuide('/api/tool-guides/remove',{id:guide.id},'Guía retirada.');
+    controls.append(reuse,remove);row.append(title,controls);list.append(row);
+  }
+  if(hadFocus)githubRepo.focus();
+}
+function clearLookup(){
+  githubReceipt=null;rememberButton.hidden=true;$('github-result').replaceChildren();
+  inform('github-status','');
+}
+githubRepo.addEventListener('input',clearLookup);
+$('github-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const repository=githubRepo.value.trim(), submit=$('github-lookup');
+  if(!repository||submit.disabled)return;
+  clearLookup();submit.disabled=true;inform('github-status','Consultando solo datos públicos…');
+  try{
+    const {result,receipt}=await call('/api/tools/github',{repository});
+    if(githubRepo.value.trim()!==repository)return;
+    const link=document.createElement('a');
+    link.href='https://github.com/'+result.repository;link.textContent=result.repository;
+    $('github-result').append(link,' · Rama: '+result.branch+' · Estrellas: '+result.stars);
+    githubReceipt=receipt;rememberButton.hidden=false;
+    inform('github-status','Repositorio público verificado.');
+  }catch(e){if(githubRepo.value.trim()===repository)inform('github-status',e.message,true)}
+  finally{submit.disabled=false}
+});
+async function saveGuide(path,body,message){
+  if(guideBusy)return;
+  guideBusy=true;
+  try{renderGuides((await call(path,body)).guides);inform('guide-status',message)}
+  catch(e){inform('guide-status',e.message,true)}
+  finally{guideBusy=false}
+}
+rememberButton.onclick=()=>{
+  if(githubReceipt)saveGuide('/api/tool-guides',{receipt:githubReceipt},'Guía guardada en este equipo.');
+};
+(async()=>{
+  try{renderGuides((await call('/api/tool-guides')).guides)}
+  catch(e){inform('guide-status',e.message,true)}
+})();
