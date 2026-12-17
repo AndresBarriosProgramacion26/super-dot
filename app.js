@@ -343,11 +343,17 @@ guideEditor.onclose=()=>{
 $('guide-editor-form').onsubmit=async event=>{
   event.preventDefault();
   if(guideBusy||guideEditorFields.disabled)return;
+  const repository=guideRepo.value.trim();
+  if(repository.toLowerCase()!==editedGuide.repository.toLowerCase()&&!guideProof){
+    inform(guideEditorStatus,'Verifica el nuevo repositorio antes de guardar.',true);
+    guideVerify.focus();
+    return;
+  }
   guideBusy=true;
   guideEditorFields.disabled=true;
   try{
     const result=await call('/api/tool-guides/edit',{
-      id:editedGuide.id, original:editedGuide, repository:guideRepo.value.trim(),
+      id:editedGuide.id, original:editedGuide, repository,
       title:$('guide-title').value, criterion:$('guide-criterion').value,
       steps:['consultar',...guideStepInputs.filter(input=>input.checked).map(input=>input.value)],
       receipt:guideProof
