@@ -41,7 +41,7 @@ En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las c
 
 - Cada proveedor recibe solo sus mensajes recientes. Ninguno recibe tus pendientes. No se cambia de proveedor automáticamente.
 - Se conservan hasta 200 mensajes en total y 500 pendientes. El archivo local `superdot-data/state.json` no se cifra; haz copia si lo necesitas y no lo subas a Git. `SUPERDOT_STATE_PATH` permite cambiar su ubicación y `SUPERDOT_PORT` cambia el puerto.
-- Las fechas de los pendientes son referencias; programa los avisos en **Recordatorios locales**. La app no usa el correo, no ejecuta comandos y no actúa por fuera del chat. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
+- Las fechas de los pendientes son referencias; programa los avisos en **Recordatorios locales**. La app no usa el correo, no ejecuta comandos y no realiza escrituras externas. En Android la interfaz cabe en pantalla pequeña, pero no es un instalador móvil ni un servicio alojado.
 - El servidor solo acepta conexiones de la propia máquina. Para conectarlo desde otro equipo haría falta añadir autenticación y un despliegue seguro antes de abrir el acceso.
 
 ## Consulta pública de YouTube
@@ -54,6 +54,17 @@ usa cuota de [YouTube Data API](https://developers.google.com/youtube/data/refer
 La clave va en una cabecera de la solicitud del servidor a Google. El resultado
 no se guarda en el historial ni en las guías.
 
+## Consulta de canales de Discord
+
+Prueba el ID ficticio `123456789012345678` para usar Demo. Para habilitar la consulta
+real, configura `SUPERDOT_DISCORD_BOT_TOKEN` y `SUPERDOT_DISCORD_CHANNEL_IDS`
+en el entorno del servidor y reinicia Super Dot. La segunda variable contiene
+IDs de canales separados por comas. Incluye solo canales de servidor que hayas
+autorizado para tu bot y a los que este ya tenga acceso. Los hilos quedan fuera
+de este flujo. Después marca **Consultar Discord en vivo** y envía el ID de forma
+explícita. Solo se muestran nombre, ID y tipo. El token y los resultados se
+mantienen fuera del historial y de las guías.
+
 ## Herramientas y guías locales
 
 **Consultar GitHub** busca por `propietario/repositorio` en la [API oficial de repositorios públicos](https://docs.github.com/en/rest/repos/repos#get-a-repository). Es de solo lectura, no pide cuentas ni tokens y solo envía ese identificador a GitHub. No consulta archivos, historial privado ni permisos de una cuenta. GitHub puede limitar las peticiones sin autenticación.
@@ -64,7 +75,7 @@ Tras una consulta correcta, **Guardar como guía local** almacena el identificad
 
 **Ensayar una acción de escritura** usa un buzón ficticio. Escribe datos de prueba, revisa el destino y la nota, y elige confirmar, editar o cancelar. Confirmar genera un recibo simulado: no envía nada ni guarda la nota. La vista previa dura cinco minutos; otra vista previa o reiniciar el servidor la invalida. Si caduca o cambia, se conserva el borrador para revisarlo de nuevo.
 
-Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. Las guías aún se limitan a GitHub. Discord y la navegación de sitios nuevos todavía no están conectados. No se intenta eludir verificaciones de sitios.
+Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. Las guías aún se limitan a GitHub. La navegación de sitios nuevos todavía no está conectada. No se intenta eludir verificaciones de sitios.
 
 ## Verificar
 

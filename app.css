@@ -41,3 +41,7 @@
 #youtube{margin-top:20px}
 #youtube-form{display:grid;gap:8px}
 #youtube-result{overflow-wrap:anywhere}
+
+#discord{margin-top:20px}
+#discord-form{display:grid;gap:8px}
+#discord-result dd{margin:0 0 8px;overflow-wrap:anywhere}
