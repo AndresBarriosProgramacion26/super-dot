@@ -220,6 +220,26 @@ def check_youtube_demo(browser, url, watch_page):
         print(f"YouTube demo: keyboard lookup and no remote traffic at {width}px")
 
 
+def check_discord_demo(browser, url, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        requests = []
+        page.on("request", lambda req: requests.append(req.url) if "/api/tools/discord" in req.url else None)
+        page.goto(url)
+        expect(page.locator("#discord-live")).to_be_disabled()
+        assert requests == []
+        field = page.get_by_label("ID del canal de Discord")
+        field.fill("123456789012345678")
+        field.press("Enter")
+        expect(page.locator("#discord-status")).to_have_text("Resultado ficticio de demostración.")
+        expect(page.locator("#discord-result dd")).to_have_text(["canal-ficticio", "123456789012345678", "Texto"])
+        assert requests == [url + "/api/tools/discord"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.close()
+        print(f"Discord demo: keyboard lookup and no remote traffic at {width}px")
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -410,6 +430,7 @@ def main():
                 check_restore(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
                 check_youtube_demo(browser, url, watch_page)
+                check_discord_demo(browser, url, watch_page)
                 check_demo_write(browser, url, watch_page)
                 assert tool_calls == ["Example/Repo-390", "Example/Repo-390-New",
                                       "Example/Repo-1280", "Example/Repo-1280-New"]
