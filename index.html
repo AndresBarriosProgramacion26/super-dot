@@ -62,4 +62,28 @@
     </div>
   </details>
 </section>
+<section class="card" id="demo-write" aria-labelledby="demo-write-heading">
+  <h2 id="demo-write-heading">Ensayar una acción de escritura</h2>
+  <p>Modo Demo. Usa datos ficticios. La prueba genera un recibo local sin enviar nada.</p>
+  <form id="demo-write-form" autocomplete="off">
+    <fieldset id="demo-write-inputs">
+      <legend>Nota ficticia</legend>
+      <label for="demo-destination">Destino ficticio</label>
+      <input id="demo-destination" maxlength="120" required>
+      <label for="demo-content">Texto de la nota</label>
+      <textarea id="demo-content" maxlength="2000" required></textarea>
+      <button id="demo-preview" type="submit">Ver vista previa</button>
+    </fieldset>
+  </form>
+  <div id="demo-review" hidden>
+    <h3 id="demo-review-heading" tabindex="-1">Vista previa de la acción</h3>
+    <dl id="demo-details"></dl>
+    <div id="demo-review-actions">
+    <button id="demo-confirm" type="button">Confirmar simulación</button>
+    <button id="demo-edit" type="button">Editar nota</button>
+    <button id="demo-cancel" type="button">Cancelar simulación</button>
+    </div>
+  </div>
+  <p id="demo-write-status" class="status" role="status"></p>
+</section>
 <footer>Super Dot <span>·</span> Código abierto <span>·</span> Cada proveedor externo recibe solo su propio historial reciente.</footer></main></body></html>
