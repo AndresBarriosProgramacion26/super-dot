@@ -835,6 +835,7 @@ def check_task_filters(browser):
                     period = page.get_by_label("Periodo de los pendientes")
                     expect(period).to_be_focused()
                     period.press("Tab")
+                    page.get_by_label("Buscar pendiente por título").press("Tab")
                     reset = page.get_by_role("button", name="Ver todos", exact=True)
                     expect(reset).to_be_focused()
                     reset.press("Enter")
@@ -931,6 +932,7 @@ def check_task_week(browser):
                     period.press("End")
                     expect(page.locator("#task-empty")).to_contain_text("próximos 7 días")
                     period.press("Tab")
+                    page.get_by_label("Buscar pendiente por título").press("Tab")
                     reset = page.get_by_role("button", name="Ver todos", exact=True)
                     expect(reset).to_be_focused()
                     reset.press("Enter")
@@ -938,6 +940,24 @@ def check_task_week(browser):
                     expect(state).to_have_value("all")
                     expect(period).to_have_value("all")
                     expect(rows).to_have_text(order)
+                    search = page.get_by_label("Buscar pendiente por título")
+                    search.fill("U\u0301LTIMO")
+                    expect(rows).to_have_text([re.compile("^último")])
+                    state.select_option("open")
+                    expect(rows).to_have_count(0)
+                    expect(page.locator("#task-empty")).to_contain_text("búsqueda")
+                    search.press("Escape")
+                    expect(search).to_be_focused()
+                    expect(search).to_have_value("")
+                    expect(state).to_have_value("open")
+                    search.fill("<b>[.")
+                    expect(rows).to_have_count(0)
+                    search.press("Tab")
+                    clear_search = page.get_by_role("button", name="Borrar búsqueda de pendientes")
+                    expect(clear_search).to_be_focused()
+                    clear_search.press("Enter")
+                    expect(search).to_be_focused()
+                    expect(search).to_have_value("")
                     assert state_path.read_bytes() == before
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     print(f"Seven-day task view: local midnight, combined state and DST ({zone}, {width}px)")
@@ -1001,6 +1021,19 @@ def check_reminder_pages_and_overdue_tasks(browser):
                     reminder_requests = []
                     page.on("request", lambda request: reminder_requests.append(request.method)
                             if "/api/reminders" in request.url else None)
+                    download_button = page.get_by_role("button", name="Descargar resumen de recordatorios")
+                    following.press("Enter")
+                    expect(reminder_range).to_have_text("21–40 de 45 recordatorios que coinciden.")
+                    with page.expect_download() as summary:
+                        download_button.press("Enter")
+                    assert summary.value.suggested_filename == "super-dot-resumen-recordatorios.json"
+                    assert json.loads(summary.value.path().read_text(encoding="utf-8")) == {
+                        "version": 1,
+                        "counts": {"scheduled": 45, "paused": 0, "delivered": 0, "cancelled": 0},
+                    }
+                    assert state_path.read_bytes() == original
+                    assert reminder_requests == []
+                    previous.press("Enter")
                     with page.expect_request_finished(
                         lambda request: request.url.endswith("/api/reminders/cancel"), timeout=10000
                     ) as cancel:
