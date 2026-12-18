@@ -27,7 +27,7 @@ Las claves deben quedarse en el entorno del servidor. No las pongas en el códig
 
 ## Filtrar pendientes
 
-En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El contador sigue indicando cuántos pendientes abiertos hay en total. Combina el estado con **Periodo de los pendientes → Próximos 7 días** para ver desde hoy hasta seis días después, según la hora local del navegador. Esta vista no muestra pendientes sin fecha. Si no hay coincidencias, selecciona **Ver todos** para quitar ambos filtros. Los filtros no cambian los datos ni la copia descargable.
+En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El contador sigue indicando cuántos pendientes abiertos hay en total. Combina el estado con **Periodo de los pendientes → Próximos 7 días** para ver desde hoy hasta seis días después, según la hora local del navegador. Esta vista no muestra pendientes sin fecha. Si no hay coincidencias, selecciona **Ver todos** para quitar ambos filtros. Los filtros no cambian los datos ni la copia descargable. Los pendientes abiertos con una fecha que ya pasó muestran **Vencido** en la lista, sin programar alertas ni cambiar su estado.
 
 ## Editar un pendiente
 
@@ -59,7 +59,7 @@ Usa una sola instancia del servidor por archivo de estado.
 **Estado de recordatorios** filtra programados, pausados, entregados y cancelados.
 **Buscar recordatorio** encuentra texto literal en el título sin distinguir
 mayúsculas. Puedes usar los dos controles juntos; ninguno modifica horarios,
-recibos ni el estado guardado. El total general sigue visible aunque filtres.
+recibos ni el estado guardado. El total general sigue visible aunque filtres. Si hay más de 20 coincidencias, usa **Recordatorios anteriores** y **Recordatorios siguientes**. Cambiar los filtros vuelve a la primera página; navegar no guarda ni consulta datos.
 
 ## Exportar una copia local
 
