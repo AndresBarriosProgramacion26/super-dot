@@ -540,14 +540,19 @@ def check_tools(browser, url, calls, watch_page):
         edited_button.press("Enter")
         expect(title).to_have_value("<b>Guía editada</b>")
         expect(dialog.get_by_label("Revisar las estrellas")).not_to_be_checked()
+        # Native focus restoration may precede the app's asynchronous close
+        # handler, which would otherwise move focus during the next keypress.
+        dialog.evaluate("element => { element.addEventListener('close', () => { element.dataset.testClosed = 'yes'; }, {once: true}); }")
         title.press("Escape")
         expect(dialog).to_be_hidden()
-        # Wait for the asynchronous dialog close handler to restore focus
-        # before pressing a different button. Otherwise it can steal Enter.
+        expect(dialog).to_have_attribute("data-test-closed", "yes")
         expect(edited_button).to_be_focused()
         assert calls[count:] == [changed]
         expect(page.locator("#guide-list b")).to_have_count(0)
-        page.get_by_role("button", name=f"Quitar guía de {changed}").press("Enter")
+        remove = page.get_by_role("button", name=f"Quitar guía de {changed}")
+        page.keyboard.press("Tab")
+        expect(remove).to_be_focused()
+        page.keyboard.press("Enter")
         expect(page.locator("#guide-status")).to_have_text("Guía retirada.")
         expect(page.locator("#guide-list li")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
