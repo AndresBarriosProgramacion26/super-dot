@@ -1,8 +1,10 @@
 """Smoke-test the offline Super Dot UI with a real Chromium browser."""
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -538,18 +540,128 @@ def check_tools(browser, url, calls, watch_page):
         edited_button.press("Enter")
         expect(title).to_have_value("<b>Guía editada</b>")
         expect(dialog.get_by_label("Revisar las estrellas")).not_to_be_checked()
+        # Native focus restoration may precede the app's asynchronous close
+        # handler, which would otherwise move focus during the next keypress.
+        dialog.evaluate("element => { element.addEventListener('close', () => { element.dataset.testClosed = 'yes'; }, {once: true}); }")
         title.press("Escape")
         expect(dialog).to_be_hidden()
-        # Wait for the asynchronous dialog close handler to restore focus
-        # before pressing a different button. Otherwise it can steal Enter.
+        expect(dialog).to_have_attribute("data-test-closed", "yes")
         expect(edited_button).to_be_focused()
         assert calls[count:] == [changed]
         expect(page.locator("#guide-list b")).to_have_count(0)
-        page.get_by_role("button", name=f"Quitar guía de {changed}").press("Enter")
+        remove = page.get_by_role("button", name=f"Quitar guía de {changed}")
+        page.keyboard.press("Tab")
+        expect(remove).to_be_focused()
+        page.keyboard.press("Enter")
         expect(page.locator("#guide-status")).to_have_text("Guía retirada.")
         expect(page.locator("#guide-list li")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.close()
+
+
+def check_provider_history(browser):
+    """Send through the UI and exercise the real provider request in loopback."""
+    calls = []
+    local_reply = "Respuesta exclusiva de Ollama simulado"
+
+    class OllamaStub(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append((self.path, self.headers.get("Authorization"), payload))
+            response = json.dumps({"message": {"content": local_reply}}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, *_):
+            pass
+
+    with TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), OllamaStub) as stub:
+        worker = Thread(target=stub.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        worker.start()
+        env = {"SUPERDOT_OLLAMA_MODEL": "ollama-prueba",
+               "SUPERDOT_OLLAMA_BASE_URL": f"http://127.0.0.1:{stub.server_port}"}
+        try:
+            for width in (390, 1280):
+                calls.clear()
+                with create_server(0, Path(tmp) / f"history-{width}.json", env) as app:
+                    thread = Thread(target=app.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+                    thread.start()
+                    url = f"http://127.0.0.1:{app.server_port}/"
+                    page = browser.new_page(viewport={"width": width, "height": 844})
+                    outside, errors = [], []
+
+                    def local_only(route):
+                        if route.request.url.startswith(url):
+                            route.continue_()
+                        else:
+                            outside.append(route.request.url)
+                            route.abort()
+
+                    page.route("**/*", local_only)
+                    page.on("pageerror", lambda error: errors.append(str(error)))
+                    try:
+                        page.goto(url)
+                        engine = page.locator("#provider")
+                        messages = page.locator("#messages > p")
+                        demo_reply = re.compile(r"^Modo demo:")
+                        demo_message = f"DEMO-{width}-primer mensaje"
+                        local_message = f"OLLAMA-{width}-mensaje único"
+                        followup = f"DEMO-{width}-segundo mensaje"
+
+                        def send(message):
+                            page.get_by_label("Mensaje", exact=True).fill(message)
+                            page.locator("#send").press("Enter")
+                            expect(page.locator("#chat-status")).to_have_text("Respuesta guardada.")
+
+                        expect(engine).to_have_value("demo")
+                        for provider in ("gemini", "api"):
+                            expect(engine.locator(f'option[value="{provider}"][disabled]')).to_have_count(1)
+                        send(demo_message)
+                        expect(messages).to_have_text([demo_message, demo_reply])
+                        assert not calls
+
+                        engine.select_option("ollama")
+                        expect(page.locator("#messages .user")).to_have_count(0)
+                        send(local_message)
+                        local_history = [local_message, local_reply]
+                        expect(messages).to_have_text(local_history)
+
+                        engine.select_option("demo")
+                        expect(messages).to_have_text([demo_message, demo_reply])
+                        engine.select_option("ollama")
+                        expect(messages).to_have_text(local_history)
+                        page.reload()
+                        expect(engine).to_have_value("ollama")
+                        expect(messages).to_have_text(local_history)
+
+                        engine.select_option("demo")
+                        expect(messages).to_have_text([demo_message, demo_reply])
+                        send(followup)
+                        demo_history = [demo_message, demo_reply, followup, demo_reply]
+                        expect(messages).to_have_text(demo_history)
+                        page.reload()
+                        expect(engine).to_have_value("demo")
+                        expect(messages).to_have_text(demo_history)
+                        engine.select_option("ollama")
+                        expect(messages).to_have_text(local_history)
+
+                        assert calls == [("/api/chat", None, {
+                            "model": "ollama-prueba", "stream": False,
+                            "messages": [{"role": "user", "content": local_message}],
+                        })]
+                        assert not outside and not errors, (outside, errors)
+                        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                        print(f"Provider history: Demo and loopback Ollama isolated before and after reload at {width}px")
+                    finally:
+                        page.close()
+                        app.shutdown()
+                        thread.join(timeout=2)
+        finally:
+            stub.shutdown()
+            worker.join(timeout=2)
 
 
 def main():
@@ -572,6 +684,7 @@ def main():
                 browser = playwright.chromium.launch(
                     **({"executable_path": executable} if executable else {})
                 )
+                check_provider_history(browser)
                 page = browser.new_page(
                     viewport={"width": 390, "height": 844}, timezone_id="America/New_York"
                 )
