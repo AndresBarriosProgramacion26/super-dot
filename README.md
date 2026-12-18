@@ -120,6 +120,13 @@ Tras una consulta correcta, **Guardar como guía local** almacena el identificad
 
 **Ensayar una acción de escritura** usa un buzón ficticio. Escribe datos de prueba, revisa el destino y la nota, y elige confirmar, editar o cancelar. Confirmar genera un recibo simulado: no envía nada ni guarda la nota. La vista previa dura cinco minutos; otra vista previa o reiniciar el servidor la invalida. Si caduca o cambia, se conserva el borrador para revisarlo de nuevo.
 
+En **Herramientas y guías → Previsualizar una guía SKILL.md** puedes pegar
+una guía o elegir un archivo UTF-8 de hasta 64 KiB. La vista previa muestra
+el texto literal sin guardarlo, enviarlo al chat ni abrir sus enlaces.
+Admite el encabezado delimitado por tres guiones con los campos name y
+description de una línea. Los demás campos quedan fuera de la vista previa.
+El cuerpo Markdown se muestra sin renderizar. Usa datos ficticios.
+
 Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. Las guías aún se limitan a GitHub. La navegación de sitios nuevos todavía no está conectada. No se intenta eludir verificaciones de sitios.
 
 ## Verificar

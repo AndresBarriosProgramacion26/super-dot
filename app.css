@@ -93,3 +93,7 @@
 .reminder-history summary{cursor:pointer;padding:10px 0;min-height:44px}
 .reminder-history ol{margin:6px 0;padding-inline-start:24px}
 .reminder-history li+li{margin-top:6px}
+
+#skill-preview{margin-top:16px}
+#skill-preview summary{cursor:pointer}
+#skill-preview-body{white-space:pre-wrap;overflow-wrap:anywhere}
