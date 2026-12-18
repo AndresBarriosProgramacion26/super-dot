@@ -27,13 +27,15 @@ Las claves deben quedarse en el entorno del servidor. No las pongas en el códig
 
 ## Filtrar pendientes
 
-En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El contador sigue indicando cuántos pendientes abiertos hay en total. Combina el estado con **Periodo de los pendientes → Próximos 7 días** para ver desde hoy hasta seis días después, según la hora local del navegador. Esta vista no muestra pendientes sin fecha. Si no hay coincidencias, selecciona **Ver todos** para quitar ambos filtros. Los filtros no cambian los datos ni la copia descargable. Los pendientes abiertos con una fecha que ya pasó muestran **Vencido** en la lista, sin programar alertas ni cambiar su estado.
+En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El contador sigue indicando cuántos pendientes abiertos hay en total. Combina el estado con **Periodo de los pendientes → Próximos 7 días** para ver desde hoy hasta seis días después, según la hora local del navegador. Esta vista no muestra pendientes sin fecha. Si no hay coincidencias, selecciona **Ver todos** para quitar el estado, el periodo y la búsqueda. Busca por título sin distinguir mayúsculas; para borrar solo la búsqueda, pulsa **Escape** en el campo o usa **Borrar búsqueda de pendientes**. Los filtros no cambian los datos ni la copia descargable. Los pendientes abiertos con una fecha que ya pasó muestran **Vencido** en la lista, sin programar alertas ni cambiar su estado.
 
 ## Editar un pendiente
 
 En **Mis pendientes**, elige **Editar** junto a la tarea. Puedes cambiar el título o la fecha y hora, o usar **Quitar fecha**. **Guardar** conserva el estado de completado; **Cancelar** o **Esc** dejan el pendiente como estaba. Los cambios quedan en el mismo archivo local.
 
 ## Programar un recordatorio local
+
+Usa **Descargar resumen de recordatorios** para guardar un JSON con los cuatro conteos, incluso los ceros. Resume toda la lista, no solo lo filtrado, y no contiene títulos, fechas, identificadores ni datos de cuenta.
 
 Escribe el aviso y su fecha en **Recordatorios locales**. Puedes cancelar uno que siga programado o pausado. El servidor registra la entrega a la hora indicada incluso con la pestaña cerrada, mientras siga encendido. Si estuvo apagado, registra como máximo un aviso pendiente por recordatorio al reiniciar. Vuelve al tablero para ver el recibo, con la hora programada y la hora real. No usa IA ni envía notificaciones del sistema o correo. La copia JSON de chats y pendientes todavía no incluye recordatorios.
 

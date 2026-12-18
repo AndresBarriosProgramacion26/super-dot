@@ -19,6 +19,9 @@
 <select id="task-filter" disabled><option value="all">Todos</option><option value="open">Abiertos</option><option value="done">Completados</option></select>
 <label for="task-period">Periodo de los pendientes</label>
 <select id="task-period" disabled><option value="all">Cualquier fecha</option><option value="week">Próximos 7 días</option></select>
+<label for="task-search">Buscar pendiente por título</label>
+<input id="task-search" type="search" maxlength="120" autocomplete="off" aria-controls="task-list" disabled>
+<button id="task-clear-search" type="button" disabled>Borrar búsqueda de pendientes</button>
 <p id="task-empty" class="status" role="status"></p><button type="button" id="task-show-all" hidden>Ver todos</button>
 <ul id="task-list" class="task-list"></ul></section></div>
 <dialog id="editor" class="card" aria-labelledby="edit-heading">
@@ -62,6 +65,7 @@
   </select>
   <label for="reminder-search">Buscar recordatorio</label><input id="reminder-search" type="search" maxlength="120" autocomplete="off" aria-controls="reminder-list">
   <button id="reminder-clear-search" type="button" disabled>Borrar búsqueda de recordatorios</button>
+  <button id="reminder-download-summary" type="button" disabled>Descargar resumen de recordatorios</button>
   <p id="reminder-count" role="status"></p>
   <p id="reminder-match-count" role="status" hidden></p>
   <ul id="reminder-list"></ul>
