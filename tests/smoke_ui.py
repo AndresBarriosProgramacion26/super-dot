@@ -129,6 +129,65 @@ def check_recurring_reminders(page, state_path, now):
         print(f"Recurring reminders: {mode}, Bogota, receipt, pause, resume and keyboard focus at {width}px")
 
 
+def check_reminder_filters(page, state_path):
+    rows = page.locator("#reminder-list li")
+    filter_control = page.get_by_label("Estado de recordatorios", exact=True)
+    search = page.get_by_label("Buscar recordatorio", exact=True)
+    result = page.locator("#reminder-match-count")
+    count = page.locator("#reminder-count")
+    for width in (390, 1280):
+        page.set_viewport_size({"width": width, "height": 844})
+        title = f"Prueba de BÚSQUEDA {width}"
+        page.get_by_label("Qué quieres recordar").fill(title)
+        page.get_by_label("Repetición").select_option("daily")
+        page.get_by_label("Zona horaria IANA").fill("America/Bogota")
+        page.get_by_label("Fecha y hora local").fill("2030-12-01T09:00")
+        page.get_by_role("button", name="Programar recordatorio").press("Enter")
+        active = rows.filter(has_text=title)
+        expect(active).to_contain_text("Programado")
+        original = state_path.read_bytes()
+        total_text = count.inner_text()
+        filter_control.press("Home")
+        filter_control.press("ArrowDown")
+        expect(filter_control).to_have_value("scheduled")
+        expect(filter_control).to_be_focused()
+        expect(active).to_be_visible()
+        expect(rows.filter(has_text="Recordar 390")).to_have_count(0)
+        search.fill(f"búsqueda {width}")
+        expect(rows).to_have_count(1)
+        expect(active).to_be_visible()
+        expect(result).to_contain_text("Mostrando 1 de")
+        search.fill("no coincide <b> con nada")
+        expect(rows).to_have_count(0)
+        expect(result).to_have_text("No hay recordatorios que coincidan.")
+        expect(count).to_have_text(total_text)
+        page.get_by_role("button", name="Borrar búsqueda de recordatorios").press("Enter")
+        expect(search).to_be_focused()
+        expect(filter_control).to_have_value("scheduled")
+        expect(active).to_be_visible()
+        assert original == state_path.read_bytes()
+
+        page.get_by_role("button", name="Pausar recordatorio " + title).press("Enter")
+        expect(active).to_have_count(0)
+        expect(filter_control).to_be_focused()
+        filter_control.press("ArrowDown")
+        expect(filter_control).to_have_value("paused")
+        expect(active).to_contain_text("Pausado")
+        page.get_by_role("button", name="Cancelar recordatorio " + title).press("Enter")
+        expect(active).to_have_count(0)
+        filter_control.press("ArrowDown")
+        expect(filter_control).to_have_value("delivered")
+        expect(rows.filter(has_text="Recordar 1280")).to_contain_text("Entregado")
+        filter_control.press("ArrowDown")
+        expect(filter_control).to_have_value("cancelled")
+        expect(active).to_contain_text("Cancelado")
+        filter_control.press("Home")
+        page.get_by_label("Repetición").select_option("")
+        expect(result).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        print(f"Reminder status and title: focus, read-only filtering, and transitions at {width}px")
+
+
 def check_restore(browser, url, state_path, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844}, timezone_id="America/Bogota")
@@ -935,6 +994,7 @@ def main():
                 expect(page.locator("#task-list time")).to_have_attribute("datetime", original_due)
                 check_reminders(page, Path(tmp) / "state.json", now)
                 check_recurring_reminders(page, Path(tmp) / "state.json", now)
+                check_reminder_filters(page, Path(tmp) / "state.json")
                 state_path = Path(tmp) / "state.json"
                 check_export(page, state_path)
                 stored = json.loads(state_path.read_bytes())
