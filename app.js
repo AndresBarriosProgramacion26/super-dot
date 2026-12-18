@@ -172,7 +172,15 @@ function renderTasks(){
     check.type='checkbox';check.id='task-'+task.id;check.checked=!!task.done;check.disabled=taskBusy;
     label.htmlFor=check.id;label.className=task.done?'done':'';label.textContent=task.title;
     if(task.due){const t=document.createElement('time'),d=new Date(task.due);t.dateTime=task.due;t.textContent=Number.isNaN(d.getTime())?task.due:d.toLocaleString('es-CO');label.append(t)}
-    check.addEventListener('change',()=>taskRequest('/api/tasks/toggle',{id:task.id}));
+    check.addEventListener('change',async ()=>{
+      const wasFocused=document.activeElement===check;
+      await taskRequest('/api/tasks/toggle',{id:task.id});
+      // The task may no longer belong to the active filter. Don't steal focus
+      // if the user moved to another control while the request was pending.
+      if(wasFocused&&document.activeElement===document.body){
+        ($(check.id)||$('task-filter')).focus();
+      }
+    });
     const edit=document.createElement('button');
     edit.type='button';
     edit.id='edit-'+task.id;
