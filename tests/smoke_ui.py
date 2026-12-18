@@ -78,6 +78,41 @@ def check_reminders(page, state_path, now):
     assert {row["due"] for row in stored} == {"2030-01-01T12:01:00Z", "2030-01-01T12:02:00Z"}
 
 
+def check_recurring_reminders(page, state_path, now):
+    for number, (width, mode, frequency) in enumerate(((390, "Diaria", "daily"), (1280, "Semanal", "weekly")), 1):
+        page.set_viewport_size({"width": width, "height": 844})
+        title = f"Recurrencia ficticia {width}"
+        page.get_by_label("Qué quieres recordar").fill(title)
+        repeat = page.get_by_label("Repetición")
+        repeat.focus()
+        repeat.press("Home")
+        for _ in range(number):
+            repeat.press("ArrowDown")
+        expect(repeat).to_have_value(frequency)
+        page.get_by_label("Zona horaria IANA").fill("America/Bogota")
+        anchor = f"2030-01-1{number}T09:00"
+        page.get_by_label("Fecha y hora local").fill(anchor)
+        page.get_by_role("button", name="Programar recordatorio").press("Enter")
+        expect(page.locator("#reminder-status")).to_have_text("Recordatorio programado.")
+        row = page.locator("#reminder-list li").filter(has_text=title)
+        expect(row).to_contain_text(mode + " (America/Bogota)")
+        expect(row).to_contain_text("Próximo aviso")
+        now[0] = datetime(2030, 1, 10 + number, 14, tzinfo=timezone.utc)
+        expect(row).to_contain_text("Registrado:", timeout=8500)
+        expect(row).to_contain_text("Último aviso programado:")
+        job = next(item for item in json.loads(state_path.read_bytes())["reminders"] if item["title"] == title)
+        next_day = 10 + number + (1 if frequency == "daily" else 7)
+        assert job["due"] == f"2030-01-{next_day:02d}T14:00:00Z"
+        assert job["last_scheduled_due"] == f"2030-01-{10 + number:02d}T14:00:00Z"
+        assert job["schedule"] == {"frequency": frequency, "zone": "America/Bogota", "anchor": anchor}
+        page.reload()
+        expect(row).to_contain_text("Próximo aviso")
+        page.get_by_role("button", name="Cancelar recordatorio "+title).press("Enter")
+        expect(row).to_contain_text("Cancelado")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        print(f"Recurring reminders: {mode}, Bogota, next due, reload and keyboard cancel at {width}px")
+
+
 def check_restore(browser, url, state_path, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844}, timezone_id="America/Bogota")
@@ -811,6 +846,7 @@ def main():
                 expect(page.get_by_role("checkbox", name="Título corregido")).not_to_be_checked()
                 expect(page.locator("#task-list time")).to_have_attribute("datetime", original_due)
                 check_reminders(page, Path(tmp) / "state.json", now)
+                check_recurring_reminders(page, Path(tmp) / "state.json", now)
                 state_path = Path(tmp) / "state.json"
                 check_export(page, state_path)
                 stored = json.loads(state_path.read_bytes())
