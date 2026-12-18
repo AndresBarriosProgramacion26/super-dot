@@ -5,6 +5,8 @@ import math
 import mimetypes
 import os
 import re
+import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -15,7 +17,7 @@ from html.parser import HTMLParser
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -526,14 +528,30 @@ class SearchExcerpt(HTMLParser):
         self.parts.append(data)
 
 
-def mediawiki_search(host, query):
+def public_read_opener(use_system_proxy=False):
+    # Admin opt-in for these fixed read-only endpoints, never for accounts or Demo.
+    return build_opener(NoRedirect(), ProxyHandler(None if use_system_proxy else {}))
+
+
+def public_connection_error(error, source):
+    reason = getattr(error, "reason", error)
+    if isinstance(reason, socket.gaierror):
+        return f"No se pudo resolver el dominio de {source}. Revisa el DNS o el proxy de confianza del servidor."
+    if isinstance(reason, TimeoutError):
+        return f"{source} no respondió a tiempo. Intenta de nuevo más tarde."
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return f"No se pudo verificar el certificado HTTPS de {source}."
+    return f"No se pudo conectar con {source}. Revisa la conexión del servidor."
+
+
+def mediawiki_search(host, query, *, use_system_proxy=False):
     url = host + "/w/rest.php/v1/search/page?" + urlencode({"q": query, "limit": SEARCH_MAX_RESULTS})
     request = Request(url, headers={
         "Accept": "application/json",
         "User-Agent": "SuperDot/1.0 (https://github.com/AndresBarriosProgramacion26/super-dot)",
     })
     try:
-        with build_opener(NoRedirect(), ProxyHandler({})).open(request, timeout=5) as response:
+        with public_read_opener(use_system_proxy).open(request, timeout=5) as response:
             raw = response.read(SEARCH_MAX_BYTES + 1)
         if len(raw) > SEARCH_MAX_BYTES:
             raise ValueError()
@@ -563,11 +581,13 @@ def mediawiki_search(host, query):
             if exc.code in (403, 429):
                 raise RuntimeError("La fuente rechazó o limitó la búsqueda. Intenta más tarde.") from None
             raise RuntimeError("La fuente no pudo responder a la búsqueda.") from None
-    except (OSError, HTTPException, ValueError, RecursionError):
+    except (URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(public_connection_error(exc, "la fuente pública")) from None
+    except (HTTPException, ValueError, RecursionError):
         raise RuntimeError("No se pudo leer una respuesta válida de la fuente.") from None
 
 
-def public_search(request):
+def public_search(request, *, use_system_proxy=False):
     query, source = request.get("query"), request.get("source")
     if (set(request) != {"query", "source"} or not isinstance(query, str)
             or not 2 <= len(query.strip()) <= 100 or len(query) > 100 or not query.isprintable()):
@@ -581,7 +601,7 @@ def public_search(request):
     if not isinstance(source, str) or source not in PUBLIC_SEARCH_SOURCES:
         raise ValueError("Elige una fuente del catálogo.")
     label, host = PUBLIC_SEARCH_SOURCES[source]
-    return {"source": label, "results": mediawiki_search(host, query)}
+    return {"source": label, "results": mediawiki_search(host, query, use_system_proxy=use_system_proxy)}
 
 
 PUBLIC_README_ROUTE = "/api/tools/github-readme"
@@ -590,7 +610,7 @@ README_MAX_BYTES = 65536
 README_PREVIEW_CHARS = 8000
 
 
-def read_public_readme(reference):
+def read_public_readme(reference, *, use_system_proxy=False):
     if not isinstance(reference, str) or len(reference) > 160:
         raise ValueError("Indica propietario/repositorio o su URL HTTPS de GitHub.")
     repository = validate_repository(reference.strip().removeprefix("https://github.com/"))
@@ -600,7 +620,7 @@ def read_public_readme(reference):
         "User-Agent": "SuperDot-local",
     }, method="GET")
     try:
-        with build_opener(NoRedirect(), ProxyHandler({})).open(request, timeout=5) as response:
+        with public_read_opener(use_system_proxy).open(request, timeout=5) as response:
             if response.status != 200 or response.headers.get("Content-Encoding", "identity").lower() != "identity":
                 raise ValueError()
             declared = response.headers.get("Content-Length")
@@ -619,7 +639,9 @@ def read_public_readme(reference):
             if exc.code in (403, 429):
                 raise RuntimeError("GitHub rechazó o limitó la consulta pública.") from None
             raise RuntimeError("GitHub no pudo entregar el README público.") from None
-    except (OSError, HTTPException, ValueError):
+    except (URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(public_connection_error(exc, "GitHub")) from None
+    except (HTTPException, ValueError):
         raise RuntimeError("No se pudo leer el README público como texto UTF-8.") from None
     return {"source": "https://github.com/" + repository + "#readme",
             "text": content[:README_PREVIEW_CHARS], "truncated": len(content) > README_PREVIEW_CHARS}
@@ -671,6 +693,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
     github_inspector = github_inspector or inspect_github
     clock = clock or (lambda: datetime.now(timezone.utc))
     env = os.environ if env is None else env
+    public_system_proxy = env.get("SUPERDOT_PUBLIC_SYSTEM_PROXY") == "1"
     discord_token = env.get("SUPERDOT_DISCORD_BOT_TOKEN", "").strip()
     discord_ids = {part.strip() for part in env.get("SUPERDOT_DISCORD_CHANNEL_IDS", "").split(",")}
     discord_enabled = bool(re.fullmatch(r"[A-Za-z0-9_.-]{20,256}", discord_token)
@@ -881,11 +904,11 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                         raise ValueError("Solicitud de navegador Demo inválida.")
                     return self.output(browser_demo.request(action, inp.get(key)))
                 if route == PUBLIC_SEARCH_ROUTE:
-                    return self.output(public_search(inp))
+                    return self.output(public_search(inp, use_system_proxy=public_system_proxy))
                 if route == PUBLIC_README_ROUTE:
                     if set(inp) != {"repository"}:
                         raise ValueError("Indica solo el repositorio público.")
-                    return self.output(read_public_readme(inp["repository"]))
+                    return self.output(read_public_readme(inp["repository"], use_system_proxy=public_system_proxy))
                 if route in CONNECTOR_DRAFT_ROUTES:
                     return self.connector_draft_action(route.rsplit("/", 1)[-1], inp)
                 if route in GITHUB_READ_ROUTES:
