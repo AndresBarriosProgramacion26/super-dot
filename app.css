@@ -78,3 +78,10 @@
 #editor{max-height:90vh;overflow:auto}
 #edit-conflict{overflow-wrap:anywhere}
 #edit-conflict h3,#edit-comparison p{margin-block:8px}
+
+/* Local history filter */
+.history-search-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch;margin-top:4px}
+.history-search-controls input{min-width:0;min-height:44px}
+.history-search-controls button{color:var(--mint);background:transparent;border:1px solid var(--line)}
+.history-search-status:empty{min-height:0;margin:0}
+@media(max-width:360px){.history-search-controls{grid-template-columns:minmax(0,1fr)}}

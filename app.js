@@ -7,12 +7,53 @@ async function call(path,body){
   if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la acción.'),{status:r.status});return j;
 }
 function inform(id,value,error=false){const el=$(id);el.textContent=value;el.toggleAttribute('data-error',error);}
+const historySearch=$('history-search'), historyClear=$('history-clear');
+let renderedHistoryProvider=null;
+const searchText=value=>value.normalize('NFC').toLocaleLowerCase('es-CO');
 function renderMessages(){
-  const log=$('messages');log.replaceChildren();
-  if(!state.messages.some(m=>m.provider===$("provider").value)){const p=document.createElement('p');p.className='assistant';p.textContent=$('provider').value==='demo'?'Aquí empieza tu conversación. El modo demo no usa IA ni necesita cuenta.':'Aquí empieza tu conversación con este proveedor.';log.append(p)}
-  for(const msg of state.messages.filter(m=>m.provider===$("provider").value)){const p=document.createElement('p');p.className=msg.role==='user'?'user':'assistant';p.textContent=msg.content;log.append(p)}
-  log.scrollTop=log.scrollHeight;
+  const provider=$('provider').value, log=$('messages');
+  if(provider!==renderedHistoryProvider){
+    historySearch.value='';
+    renderedHistoryProvider=provider;
+  }
+  const query=searchText(historySearch.value.trim());
+  const current=state.messages.filter(message=>message.provider===provider);
+  const matches=query?current.filter(message=>searchText(message.content).includes(query)):current;
+  historyClear.disabled=!historySearch.value;
+  inform('history-status',query
+    ?matches.length===0?'No hay mensajes que coincidan en este motor.'
+      :matches.length===1?'1 mensaje encontrado.':matches.length+' mensajes encontrados.'
+    :'');
+  log.setAttribute('aria-live',query?'off':'polite');
+  const rows=document.createDocumentFragment();
+  if(!current.length&&!query){
+    const hint=document.createElement('p');
+    hint.className='assistant';
+    hint.textContent=provider==='demo'?'Aquí empieza tu conversación. El modo demo no usa IA ni necesita cuenta.':'Aquí empieza tu conversación con este proveedor.';
+    rows.append(hint);
+  }
+  for(const message of matches){
+    const row=document.createElement('p');
+    row.className=message.role==='user'?'user':'assistant';
+    row.textContent=message.content;
+    rows.append(row);
+  }
+  log.replaceChildren(rows);
+  log.scrollTop=query?0:log.scrollHeight;
 }
+function clearHistorySearch(){
+  historySearch.value='';
+  historySearch.focus();
+  renderMessages();
+}
+historySearch.addEventListener('input',renderMessages);
+historySearch.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&historySearch.value){
+    event.preventDefault();
+    clearHistorySearch();
+  }
+});
+historyClear.addEventListener('click',clearHistorySearch);
 const editor=$('editor'), editTitle=$('edit-title'), editDue=$('edit-due');
 const editForm=$('edit-form'), editSave=$('save-edit'), editRetry=$('edit-retry');
 const editReview=$('edit-review'), editConflict=$('edit-conflict');

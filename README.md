@@ -196,3 +196,5 @@ Solo se sirven las páginas fijas desde memoria. Hay un máximo de tres pestaña
 Cerrar la última pestaña, cerrar la sesión o detener el servidor libera el
 contexto y el navegador. La función permanece desactivada por defecto y
 Playwright es independiente de las funciones básicas de Super Dot.
+
+**Buscar en una conversación:** el campo sobre el chat busca texto sin distinguir mayúsculas, solo en el motor seleccionado. Usa **Limpiar búsqueda** o Escape para volver a ver todo. Cambiar de motor borra la búsqueda. No modifica el historial, lo que recibe el proveedor ni las copias descargadas.
