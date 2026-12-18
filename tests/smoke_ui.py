@@ -425,7 +425,8 @@ def check_public_readme(browser, url, watch_page):
 def check_public_search(browser, url, watch_page):
     from unittest.mock import patch
 
-    def mediawiki(host, query):
+    def mediawiki(host, query, *, use_system_proxy=False):
+        assert use_system_proxy is False, "offline smoke tests use the default direct mode"
         if query == "fallo":
             raise RuntimeError("La fuente no pudo responder a la búsqueda.")
         return [{"title": "<b>Resultado ficticio</b>", "excerpt": "<img src='https://example.invalid'>",
