@@ -28,7 +28,7 @@ ventanas nuevas y solicitudes a un servidor temporal en loopback.
 
 La ventana carga tres recursos locales de una lista fija mediante
 superdot://demo. El renderer usa sandbox y aislamiento de contexto. La demo
-funciona sin puente al proceso principal, servidor Python, cuentas ni acceso
+usa IPC limitado al control de energía, sin servidor Python, cuentas ni acceso
 a los datos de la aplicación web.
 
 ## Datos de la demo
@@ -38,3 +38,13 @@ No se sincronizan ni se cifran por esta app. No ingreses datos reales o secretos
 Una copia corrupta o de formato desconocido se conserva; la demo avisa y funciona
 en modo temporal. Si falla una escritura se conserva la última copia válida.
 No comparte datos con la app web ni concede acceso a archivos o red al chat.
+
+## Mantener despierto
+
+El botón empieza apagado. Mientras esté activo, Electron pide al sistema evitar
+la suspensión automática de la aplicación. La pantalla puede apagarse. El sistema
+puede suspender el equipo igualmente. La detección de batería depende del equipo
+y del sistema. Si se informa el paso a batería se libera la solicitud y volver a
+enchufar no la reactiva. También se libera al apagar el control, recargar o salir.
+No inicia trabajo en segundo plano ni recupera tareas al despertar.
+Pruebas simuladas desde desktop: `node --test awake.test.cjs`.

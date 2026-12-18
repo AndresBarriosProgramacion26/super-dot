@@ -41,6 +41,7 @@ app.whenReady().then(async () => {
     autoHideMenuBar: true,
     webPreferences: {
       session: local,
+      preload: path.join(__dirname, "preload.cjs"),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -55,6 +56,8 @@ app.whenReady().then(async () => {
   for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect', 'will-attach-webview']) {
     contents.on(event, navigation => navigation.preventDefault());
   }
+  const stop = require("./awake.cjs").bindAwake(contents, origin + "/index.html", require("electron"));
+  app.once("will-quit", stop);
   await window.loadURL(origin + '/index.html');
 }).catch(error => {
   console.error(error);

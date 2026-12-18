@@ -22,6 +22,17 @@ async function smoke() {
       args: ['--user-data-dir=' + userData, ...args] });
     desktop = await launch(profile);
     const page = await desktop.firstWindow();
+    const awake = page.locator("#awake");
+    await awake.waitFor();
+    assert.equal(await awake.getAttribute("aria-pressed"), "false");
+    await awake.press("Space");
+    await page.waitForFunction(() => document.querySelector("#awake-state").textContent !== "Desactivado", null, { timeout: 4000 });
+    console.log(await page.locator("#awake-state").innerText());
+    if (await desktop.evaluate(({ powerMonitor }) => !powerMonitor.isOnBatteryPower())) {
+      assert.equal(await awake.getAttribute("aria-pressed"), "true");
+      await awake.press("Space");
+      await page.locator("#awake[aria-pressed=false]").waitFor();
+    }
     await page.getByRole('heading', { name: 'Plan de ejemplo' }).waitFor();
     await page.getByRole('button', { name: 'Nueva conversación' }).press('Enter');
     await page.getByLabel('Mensaje', { exact: true }).fill('<b>Dato ficticio</b>');
