@@ -781,6 +781,9 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     # Do not overwrite unreadable state, and let a later tick retry.
                     next_due = None
 
+    reminder_routes = {"/api/reminders", "/api/reminders/cancel",
+                       "/api/reminders/pause", "/api/reminders/resume"}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -881,7 +884,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", "/api/reminders", "/api/reminders/cancel", *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE, *BROWSER_DEMO_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", *reminder_routes, *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE, *BROWSER_DEMO_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -972,7 +975,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     return self.output(data)
                 with lock:
                     data = load()
-                    if route in {"/api/reminders", "/api/reminders/cancel"}:
+                    if route in reminder_routes:
                         jobs = data.get("reminders", [])
                         if route == "/api/reminders":
                             title, due = inp.get("title"), inp.get("due")
@@ -988,21 +991,42 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                                 raise ValueError("Indica una fecha única o una programación recurrente.")
                             if instant <= clock():
                                 raise ValueError("Elige una fecha y hora futuras.")
-                            scheduled = [job for job in jobs if job["status"] == "scheduled"]
-                            if len(scheduled) >= 100:
-                                raise ValueError("Ya hay 100 recordatorios programados.")
-                            # Trim older receipts on creation without dropping scheduled work.
-                            finished = [job for job in jobs if job["status"] != "scheduled"][-100:]
-                            jobs = finished + scheduled + [{
+                            active = [job for job in jobs if job["status"] in {"scheduled", "paused"}]
+                            if len(active) >= 100:
+                                raise ValueError("Ya hay 100 recordatorios programados o pausados.")
+                            # Trim older receipts without dropping paused series.
+                            finished = [job for job in jobs if job["status"] not in {"scheduled", "paused"}][-100:]
+                            jobs = finished + active + [{
                                 "id": uuid.uuid4().hex, "title": title.strip(),
                                 "due": instant.isoformat().replace("+00:00", "Z"), "status": "scheduled",
                                 **({"schedule": schedule} if schedule is not None else {}),
                             }]
                         else:
-                            job = next((j for j in jobs if j["id"] == inp.get("id")), None)
-                            if job is None or job["status"] != "scheduled":
-                                raise ValueError("Ese recordatorio ya no está programado.")
-                            job["status"] = "cancelled"
+                            if set(inp) != {"id"} or not isinstance(inp["id"], str):
+                                raise ValueError("Indica solo el ID del recordatorio.")
+                            job = next((j for j in jobs if j["id"] == inp["id"]), None)
+                            action = route.rsplit("/", 1)[-1]
+                            if action == "cancel":
+                                if job is None or job["status"] not in {"scheduled", "paused"}:
+                                    raise ValueError("Ese recordatorio ya no se puede cancelar.")
+                                job["status"] = "cancelled"
+                            elif job is None or "schedule" not in job:
+                                raise ValueError("Solo puedes pausar o reanudar una serie recurrente.")
+                            elif action == "pause":
+                                if job["status"] != "scheduled":
+                                    raise ValueError("La serie no está programada.")
+                                # The scheduler uses this lock too. A receipt already saved wins;
+                                # otherwise pausing first suppresses the pending occurrence.
+                                job["status"] = "paused"
+                            else:
+                                if job["status"] != "paused":
+                                    raise ValueError("La serie no está pausada.")
+                                now = clock()
+                                if utc_instant(job["due"]) <= now:
+                                    due = next_occurrence(job["schedule"], now)
+                                    job["due"] = due.isoformat().replace("+00:00", "Z")
+                                # Keep an already future due, even if the clock moved back.
+                                job["status"] = "scheduled"
                         data["reminders"] = jobs
                         save(data)
                         next_due = None

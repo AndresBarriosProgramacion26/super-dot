@@ -3,7 +3,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,6 +81,7 @@ def check_reminders(page, state_path, now):
 def check_recurring_reminders(page, state_path, now):
     for number, (width, mode, frequency) in enumerate(((390, "Diaria", "daily"), (1280, "Semanal", "weekly")), 1):
         page.set_viewport_size({"width": width, "height": 844})
+        now[0] = datetime(2030, 1, 9, 12, tzinfo=timezone.utc)
         title = f"Recurrencia ficticia {width}"
         page.get_by_label("Qué quieres recordar").fill(title)
         repeat = page.get_by_label("Repetición")
@@ -105,12 +106,27 @@ def check_recurring_reminders(page, state_path, now):
         assert job["due"] == f"2030-01-{next_day:02d}T14:00:00Z"
         assert job["last_scheduled_due"] == f"2030-01-{10 + number:02d}T14:00:00Z"
         assert job["schedule"] == {"frequency": frequency, "zone": "America/Bogota", "anchor": anchor}
+        pause = page.get_by_role("button", name="Pausar recordatorio "+title)
+        resume = page.get_by_role("button", name="Reanudar recordatorio "+title)
+        pause.press("Enter")
+        expect(resume).to_be_focused()
+        expect(row).to_contain_text("Pausado")
+        expect(row).not_to_contain_text("Próximo aviso")
+        expect(row).to_contain_text("Último aviso programado:")
+        step = timedelta(days=1 if frequency == "daily" else 7)
+        now[0] += 3 * step
         page.reload()
+        expect(row).to_contain_text("Pausado")
+        resume.press("Enter")
+        expect(pause).to_be_focused()
         expect(row).to_contain_text("Próximo aviso")
+        expect(row).to_contain_text("Último aviso programado:")
+        resumed = next(item for item in json.loads(state_path.read_bytes())["reminders"] if item["id"] == job["id"])
+        assert resumed == {**job, "due": (now[0] + step).isoformat().replace("+00:00", "Z")}
         page.get_by_role("button", name="Cancelar recordatorio "+title).press("Enter")
         expect(row).to_contain_text("Cancelado")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        print(f"Recurring reminders: {mode}, Bogota, next due, reload and keyboard cancel at {width}px")
+        print(f"Recurring reminders: {mode}, Bogota, receipt, pause, resume and keyboard focus at {width}px")
 
 
 def check_restore(browser, url, state_path, watch_page):

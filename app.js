@@ -231,7 +231,7 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
 
 
 // This queue is independent of chat: no model can schedule or execute a reminder.
-const reminderLabels={scheduled:'Programado',delivered:'Entregado',cancelled:'Cancelado'};
+const reminderLabels={scheduled:'Programado',paused:'Pausado',delivered:'Entregado',cancelled:'Cancelado'};
 const reminderFrequency=$('reminder-frequency'), reminderZone=$('reminder-zone');
 reminderFrequency.onchange=()=>{
   const recurring=Boolean(reminderFrequency.value);
@@ -246,11 +246,12 @@ function showReminders(rows){
   reminderSnapshot=signature;
   const list=$('reminder-list'), entries=[];
   const scheduled=rows.filter(r=>r.status==='scheduled').sort((a,b)=>new Date(a.due)-new Date(b.due));
-  const finished=rows.filter(r=>r.status!=='scheduled').reverse();
+  const paused=rows.filter(r=>r.status==='paused');
+  const finished=rows.filter(r=>r.status!=='scheduled'&&r.status!=='paused').reverse();
   $('reminder-count').textContent=rows.length?
-    scheduled.length+' programados · '+finished.filter(r=>r.status==='delivered').length+' entregados':
+    scheduled.length+' programados · '+(paused.length?paused.length+' pausados · ':'')+finished.filter(r=>r.status==='delivered').length+' entregados':
     'No hay recordatorios todavía.';
-  for(const r of [...scheduled,...finished]){
+  for(const r of [...scheduled,...paused,...finished]){
     const li=document.createElement('li'), title=document.createElement('strong'), detail=document.createElement('span');
     title.textContent=r.title;
     const local=value=>{
@@ -261,22 +262,31 @@ function showReminders(rows){
     const mode=r.schedule
       ?(r.schedule.frequency==='daily'?'Diaria':'Semanal')+' ('+r.schedule.zone+')'
       :'Una vez';
-    const next=r.status==='scheduled'?' · Próximo aviso: '+local(r.due):' · '+local(r.due);
+    const next=r.status==='scheduled'?' · Próximo aviso: '+local(r.due):r.status==='paused'?'':' · '+local(r.due);
     detail.textContent=reminderLabels[r.status]+' · '+mode+next+
       (r.last_scheduled_due?' · Último aviso programado: '+local(r.last_scheduled_due):'')+
       (r.delivered_at?' · Registrado: '+local(r.delivered_at):'');
     li.append(title,detail);
-    if(r.status==='scheduled'){
+    if(r.schedule&&(r.status==='scheduled'||r.status==='paused')){
+      const button=document.createElement('button');button.type='button';button.id='reminder-toggle-'+r.id;
+      const pausing=r.status==='scheduled';
+      button.textContent=pausing?'Pausar':'Reanudar';
+      button.setAttribute('aria-label',button.textContent+' recordatorio '+r.title);
+      button.onclick=()=>mutateReminder('/api/reminders/'+(pausing?'pause':'resume'),{id:r.id},
+        pausing?'Recordatorio pausado.':'Recordatorio reanudado.');
+      li.append(button);
+    }
+    if(r.status==='scheduled'||r.status==='paused'){
       const button=document.createElement('button');button.type='button';
       button.textContent='Cancelar';button.setAttribute('aria-label','Cancelar recordatorio '+r.title);
-      button.onclick=()=>mutateReminder('/api/reminders/cancel',{id:r.id},true);
+      button.onclick=()=>mutateReminder('/api/reminders/cancel',{id:r.id},'Recordatorio cancelado.');
       li.append(button);
     }
     entries.push(li);
   }
-  const hadListFocus=list.contains(document.activeElement);
+  const focused=list.contains(document.activeElement)?document.activeElement:null;
   list.replaceChildren(...entries);
-  if(hadListFocus)$('reminder-add').focus();
+  if(focused)($(focused.id)||$('reminder-add')).focus();
 }
 async function refreshReminders(){
   if(reminderBusy||document.hidden)return;
@@ -286,12 +296,12 @@ async function refreshReminders(){
     if(version===reminderVersion)showReminders(data.reminders);
   }catch(e){if(version===reminderVersion)inform('reminder-status',e.message,true)}
 }
-async function mutateReminder(path,body,cancelling=false){
+async function mutateReminder(path,body,message='Recordatorio programado.'){
   if(reminderBusy)return false;
   reminderBusy=true;++reminderVersion;
   try{
     showReminders((await call(path,body)).reminders);
-    inform('reminder-status',cancelling?'Recordatorio cancelado.':'Recordatorio programado.');
+    inform('reminder-status',message);
     return true;
   }catch(e){inform('reminder-status',e.message,true);return false}
   finally{reminderBusy=false}
