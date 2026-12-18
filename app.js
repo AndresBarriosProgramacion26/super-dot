@@ -163,9 +163,17 @@ function renderTasks(){
   $('count').textContent=state.tasks.filter(task=>!task.done).length+' abiertas';
   const list=$('task-list');list.replaceChildren();
   const filter=$('task-filter').value;
-  const visible=state.tasks.filter(task=>filter==='all'||!!task.done===(filter==='done'));
+  const week=$('task-period').value==='week';
+  const today=new Date(), year=today.getFullYear(), month=today.getMonth(), day=today.getDate();
+  const start=new Date(year,month,day).getTime(), end=new Date(year,month,day+7).getTime();
+  const visible=state.tasks.filter(task=>{
+    if(filter!=='all'&&!!task.done!==(filter==='done'))return false;
+    if(!week)return true;
+    const date=task.due?new Date(task.due).getTime():NaN;
+    return date>=start&&date<end;
+  });
   const noMatches=state.tasks.length>0&&visible.length===0;
-  inform('task-empty',state.tasks.length===0?'Añade tu primer pendiente.':noMatches?'No hay pendientes con este estado.':'');
+  inform('task-empty',state.tasks.length===0?'Añade tu primer pendiente.':noMatches?(week?'No hay pendientes para estos filtros en los próximos 7 días.':'No hay pendientes con este estado.'):'');
   $('task-show-all').hidden=!noMatches;
   for(const task of visible){
     const li=document.createElement('li'), check=document.createElement('input'), label=document.createElement('label');
@@ -192,8 +200,10 @@ function renderTasks(){
   }
 }
 $('task-filter').addEventListener('change',renderTasks);
+$('task-period').addEventListener('change',renderTasks);
 $('task-show-all').addEventListener('click',()=>{
   $('task-filter').value='all';
+  $('task-period').value='all';
   $('task-filter').focus();
   renderTasks();
 });
@@ -225,7 +235,7 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
     const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;setCatalogStatus('public',true);setCatalogStatus('youtube',cfg.youtube_enabled);setCatalogStatus('discord',cfg.discord_enabled);$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
-    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
+    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('task-period').disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
   }catch(e){inform('chat-status',e.message,true)}
 })();
 

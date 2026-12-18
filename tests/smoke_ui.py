@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -831,6 +832,9 @@ def check_task_filters(browser):
                     expect(empty).to_have_text("No hay pendientes con este estado.")
                     expect(selector).to_be_focused()
                     selector.press("Tab")
+                    period = page.get_by_label("Periodo de los pendientes")
+                    expect(period).to_be_focused()
+                    period.press("Tab")
                     reset = page.get_by_role("button", name="Ver todos", exact=True)
                     expect(reset).to_be_focused()
                     reset.press("Enter")
@@ -874,6 +878,75 @@ def check_task_filters(browser):
                     server.shutdown()
                     worker.join(timeout=2)
 
+def check_task_week(browser):
+    for width, zone, start in (
+        (390, "America/Bogota", datetime(2030, 3, 9, 5, tzinfo=timezone.utc)),
+        (1280, "America/New_York", datetime(2030, 3, 9, 5, tzinfo=timezone.utc)),
+    ):
+        local_start = start.astimezone(ZoneInfo(zone))
+        end = (local_start + timedelta(days=7)).astimezone(timezone.utc)
+        tasks = [
+            ("antes", start - timedelta(seconds=1), False),
+            ("hoy", start, False),
+            ("sin fecha", None, False),
+            ("último", end - timedelta(seconds=1), True),
+            ("fuera", end, False),
+        ]
+        with TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            state_path.write_text(json.dumps({"provider": "demo", "messages": [], "tasks": [
+                {"id": str(i), "title": title, "due": due.isoformat() if due else "", "done": done}
+                for i, (title, due, done) in enumerate(tasks)
+            ]}), encoding="utf-8")
+            with create_server(0, state_path, {}) as server:
+                worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+                worker.start()
+                url = f"http://127.0.0.1:{server.server_port}"
+                page = browser.new_page(viewport={"width": width, "height": 844}, timezone_id=zone)
+                try:
+                    page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/") else route.abort())
+                    page.clock.set_fixed_time(start + timedelta(hours=12))
+                    page.goto(url)
+                    before = state_path.read_bytes()
+                    period = page.get_by_label("Periodo de los pendientes")
+                    state = page.get_by_label("Estado de los pendientes")
+                    rows = page.locator("#task-list label")
+                    expect(period).to_be_enabled()
+                    expect(rows).to_have_count(5)
+                    order = rows.all_text_contents()
+                    period.press("End")
+                    expect(rows).to_have_text([re.compile("^hoy"), re.compile("^último")])
+                    expect(page.locator("#count")).to_have_text("4 abiertas")
+                    state.press("ArrowDown")
+                    expect(rows).to_have_text([re.compile("^hoy")])
+                    state.press("End")
+                    expect(rows).to_have_text([re.compile("^último")])
+                    period.press("Home")
+                    expect(state).to_have_value("done")
+                    expect(rows).to_have_count(1)
+                    state.press("Home")
+                    expect(rows).to_have_text(order)
+                    page.clock.set_fixed_time(end + timedelta(days=1))
+                    state.press("End")
+                    period.press("End")
+                    expect(page.locator("#task-empty")).to_contain_text("próximos 7 días")
+                    period.press("Tab")
+                    reset = page.get_by_role("button", name="Ver todos", exact=True)
+                    expect(reset).to_be_focused()
+                    reset.press("Enter")
+                    expect(state).to_be_focused()
+                    expect(state).to_have_value("all")
+                    expect(period).to_have_value("all")
+                    expect(rows).to_have_text(order)
+                    assert state_path.read_bytes() == before
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    print(f"Seven-day task view: local midnight, combined state and DST ({zone}, {width}px)")
+                finally:
+                    page.close()
+                    server.shutdown()
+                    worker.join(timeout=2)
+
+
 def main():
     now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
     tool_calls = []
@@ -895,6 +968,7 @@ def main():
                     **({"executable_path": executable} if executable else {})
                 )
                 check_task_filters(browser)
+                check_task_week(browser)
                 check_provider_history(browser)
                 page = browser.new_page(
                     viewport={"width": 390, "height": 844}, timezone_id="America/New_York"
