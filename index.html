@@ -54,7 +54,14 @@
     <button type="submit" id="reminder-add">Programar recordatorio</button>
   </form>
   <p id="reminder-status" role="status"></p>
+  <label for="reminder-filter">Estado de recordatorios</label><select id="reminder-filter" aria-controls="reminder-list">
+    <option value="">Todos</option><option value="scheduled">Programados</option><option value="paused">Pausados</option>
+    <option value="delivered">Entregados</option><option value="cancelled">Cancelados</option>
+  </select>
+  <label for="reminder-search">Buscar recordatorio</label><input id="reminder-search" type="search" maxlength="120" autocomplete="off" aria-controls="reminder-list">
+  <button id="reminder-clear-search" type="button" disabled>Borrar búsqueda de recordatorios</button>
   <p id="reminder-count" role="status"></p>
+  <p id="reminder-match-count" role="status" hidden></p>
   <ul id="reminder-list"></ul>
 </section>
 <section class="card" id="tool-catalog" aria-labelledby="catalog-heading">

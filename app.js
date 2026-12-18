@@ -239,19 +239,38 @@ reminderFrequency.onchange=()=>{
   reminderZone.disabled=!recurring;
   reminderZone.required=recurring;
 };
-let reminderVersion=0, reminderSnapshot='', reminderBusy=false;
+let reminderVersion=0, reminderSnapshot='', reminderBusy=false, reminderRows=null;
+const reminderFilter=$('reminder-filter'), reminderSearch=$('reminder-search');
+const reminderClearSearch=$('reminder-clear-search');
 function showReminders(rows){
-  const signature=JSON.stringify(rows);
+  reminderRows=rows;
+  drawReminders();
+}
+function drawReminders(){
+  const rows=reminderRows, filter=reminderFilter.value;
+  const query=reminderSearch.value.trim().normalize('NFC').toLocaleLowerCase('es-CO');
+  reminderClearSearch.disabled=!reminderSearch.value;
+  if(rows===null)return;
+  const signature=JSON.stringify([rows,filter,query]);
   if(signature===reminderSnapshot)return;
   reminderSnapshot=signature;
   const list=$('reminder-list'), entries=[];
   const scheduled=rows.filter(r=>r.status==='scheduled').sort((a,b)=>new Date(a.due)-new Date(b.due));
   const paused=rows.filter(r=>r.status==='paused');
   const finished=rows.filter(r=>r.status!=='scheduled'&&r.status!=='paused').reverse();
-  $('reminder-count').textContent=rows.length?
+  const count=$('reminder-count'), matches=$('reminder-match-count');
+  const overview=rows.length?
     scheduled.length+' programados · '+(paused.length?paused.length+' pausados · ':'')+finished.filter(r=>r.status==='delivered').length+' entregados':
     'No hay recordatorios todavía.';
-  for(const r of [...scheduled,...paused,...finished]){
+  if(count.textContent!==overview)count.textContent=overview;
+  const visible=[...scheduled,...paused,...finished].filter(r=>
+    (!filter||r.status===filter)&&(!query||r.title.normalize('NFC').toLocaleLowerCase('es-CO').includes(query)));
+  const narrowed=Boolean(filter||query)&&rows.length>0;
+  const result=narrowed?(visible.length?`Mostrando ${visible.length} de ${rows.length} recordatorios.`:
+    'No hay recordatorios que coincidan.'):'';
+  matches.hidden=!narrowed;
+  if(matches.textContent!==result)matches.textContent=result;
+  for(const r of visible){
     const li=document.createElement('li'), title=document.createElement('strong'), detail=document.createElement('span');
     title.textContent=r.title;
     const local=value=>{
@@ -286,8 +305,15 @@ function showReminders(rows){
   }
   const focused=list.contains(document.activeElement)?document.activeElement:null;
   list.replaceChildren(...entries);
-  if(focused)($(focused.id)||$('reminder-add')).focus();
+  if(focused)($(focused.id)||(filter?reminderFilter:query?reminderSearch:$('reminder-add'))).focus();
 }
+reminderFilter.addEventListener('change',drawReminders);
+reminderSearch.addEventListener('input',drawReminders);
+reminderClearSearch.addEventListener('click',()=>{
+  reminderSearch.value='';
+  reminderSearch.focus();
+  drawReminders();
+});
 async function refreshReminders(){
   if(reminderBusy||document.hidden)return;
   const version=++reminderVersion;

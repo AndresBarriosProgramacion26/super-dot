@@ -56,6 +56,11 @@ sin reproducir los avisos omitidos. El recibo distingue la fecha programada del
 una sola escritura. Cancelar detiene las entregas futuras.
 Usa una sola instancia del servidor por archivo de estado.
 
+**Estado de recordatorios** filtra programados, pausados, entregados y cancelados.
+**Buscar recordatorio** encuentra texto literal en el título sin distinguir
+mayúsculas. Puedes usar los dos controles juntos; ninguno modifica horarios,
+recibos ni el estado guardado. El total general sigue visible aunque filtres.
+
 ## Exportar una copia local
 
 En **Exportar datos → Descargar JSON** puedes guardar una copia de todas las conversaciones y pendientes conservados. No contiene la configuración ni las claves del servidor, pero sí el texto que escribiste y las respuestas guardadas: almacénala en privado y revísala antes de compartirla. Para recuperarla, abre **Restaurar una copia local**, selecciona el JSON de hasta 16 MB y revisa los conteos. Solo **Reemplazar chats y pendientes** aplica la copia; no combina listas ni cambia recordatorios o proveedores. Si hubo cambios entre la vista previa y la confirmación, vuelve a seleccionar el archivo. Una copia inválida o cancelada no modifica nada.
