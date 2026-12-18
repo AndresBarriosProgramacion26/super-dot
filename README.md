@@ -110,6 +110,20 @@ de este flujo. Después marca **Consultar Discord en vivo** y envía el ID de fo
 explícita. Solo se muestran nombre, ID y tipo. El token y los resultados se
 mantienen fuera del historial y de las guías.
 
+## Memoria local
+
+En **Memoria local → Mis notas** puedes guardar hasta 100 notas, buscar por
+título o texto y eliminarlas. Cada nota admite 120 caracteres de título y
+2000 de texto. Usa datos ficticios. Las notas se guardan en texto plano en
+un archivo junto al estado (por defecto, superdot-data/state.json.notes.json).
+Los respaldos de chats y pendientes dejan las notas fuera y la restauración
+conserva las que ya están guardadas. La búsqueda se realiza en el navegador
+y las notas quedan fuera del historial y de las solicitudes a modelos.
+
+Referencias de diseño: [guardado de observaciones de Engram](https://github.com/Gentleman-Programming/engram/blob/f575a0bbf96fb61a01fa94e8f59642d67cdc544c/internal/store/store.go#L4648-L4673)
+y [límites de memoria de Hermes Agent](https://github.com/NousResearch/hermes-agent/blob/940060cf23c610867659c6ffbf26f300daa0435f/tools/memory_tool.py#L38-L61).
+La implementación de Super Dot es propia y no requiere instalar esos agentes.
+
 ## Herramientas y guías locales
 
 **Consultar GitHub** busca por `propietario/repositorio` en la [API oficial de repositorios públicos](https://docs.github.com/en/rest/repos/repos#get-a-repository). Es de solo lectura, no pide cuentas ni tokens y solo envía ese identificador a GitHub. No consulta archivos, historial privado ni permisos de una cuenta. GitHub puede limitar las peticiones sin autenticación.

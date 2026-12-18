@@ -73,6 +73,36 @@ class AppTests(unittest.TestCase):
             with e:
                 return e.code, json.loads(e.read())
 
+    def test_memory_notes_survive_restart_and_stay_outside_backup(self):
+        route = "/api/memory-notes"
+        headers = {"Origin": f"http://127.0.0.1:{self.app.server_port}"}
+        self.assertEqual(self.api(route)[1], {"notes": []})
+        self.assertEqual(self.api(route, headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(self.api(route, {"title": "Ejemplo", "text": "Nota ficticia"})[0], 403)
+        self.assertEqual(self.api(route, {"title": "Ejemplo", "text": "x" * 2001}, headers)[0], 400)
+        self.assertEqual(self.api(route, {"title": "Ejemplo", "text": "Nota ficticia"}, headers)[0], 200)
+        note, = self.api(route)[1]["notes"]
+        self.assertNotIn("notes", self.api("/api/state")[1])
+        backup = self.api("/api/export")[1]
+        self.assertNotIn("Nota ficticia", json.dumps(backup))
+        self.assertEqual(self.api("/api/restore/preview", {"backup": {**backup, "notes": [note]}})[0], 400)
+        _, preview = self.api("/api/restore/preview", {"backup": backup})
+        self.assertEqual(self.api("/api/restore/apply", {"backup": backup, "revision": preview["revision"]})[0], 200)
+        self.assertEqual(self.api(route)[1]["notes"], [note])
+
+        self.app.shutdown()
+        app = self.serve(create_server(0, self.state, {}))
+        other = self.serve(create_server(0, self.state.with_name("other.json"), {}))
+        self.assertEqual(self.api(route, app=app)[1]["notes"], [note])
+        self.assertEqual(self.api(route, app=other)[1]["notes"], [])
+        headers = {"Origin": f"http://127.0.0.1:{app.server_port}"}
+        self.assertEqual(self.api(route + "/delete", {"id": note["id"]}, headers, app=app)[1], {"notes": []})
+        self.assertEqual(self.api(route + "/delete", {"id": note["id"]}, headers, app=app)[0], 404)
+        app.shutdown()
+        app = self.serve(create_server(0, self.state, {}))
+        self.assertEqual(self.api(route, app=app)[1], {"notes": []})
+        self.assertEqual(self.calls, [])
+
     def test_edit_preserves_metadata_and_rejects_invalid_changes(self):
         task = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]
         data = self.api("/api/tasks/toggle", {"id": task["id"]})[1]

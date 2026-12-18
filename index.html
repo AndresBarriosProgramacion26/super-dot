@@ -79,6 +79,22 @@
     <button id="reminder-next" type="button" aria-controls="reminder-list">Recordatorios siguientes</button>
   </nav>
 </section>
+<section class="card" aria-labelledby="memory-heading">
+  <h2 id="memory-heading">Memoria local</h2>
+  <details id="memory-panel">
+    <summary>Mis notas</summary>
+    <p id="memory-help">Guarda notas pequeñas en este equipo. Usa datos ficticios y evita claves o datos privados.</p>
+    <form id="memory-form" aria-describedby="memory-help">
+      <label>Título de la nota<input id="memory-title" maxlength="120" required></label>
+      <label>Contenido de la nota<textarea id="memory-text" maxlength="2000" rows="3" required></textarea></label>
+      <button id="memory-save" type="submit" disabled>Guardar nota</button>
+    </form>
+    <label>Buscar notas<input id="memory-search" type="search" maxlength="120"></label>
+    <p id="memory-status" class="status" role="status"></p>
+    <p id="memory-results" class="status" role="status"></p>
+    <ul id="memory-list"></ul>
+  </details>
+</section>
 <section class="card" id="tool-catalog" aria-labelledby="catalog-heading">
   <h2 id="catalog-heading">Catálogo de herramientas</h2>
   <label for="catalog-filter">Filtrar por estado</label>
