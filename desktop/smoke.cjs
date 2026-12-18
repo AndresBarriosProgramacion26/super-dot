@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { _electron } = require('playwright-core');
 
 async function smoke() {
@@ -10,10 +13,14 @@ async function smoke() {
   });
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
   const outside = 'http://127.0.0.1:' + probe.address().port;
+  const profile = await mkdtemp(join(tmpdir(), 'superdot-test-'));
+  const otherProfile = await mkdtemp(join(tmpdir(), 'superdot-isolated-'));
   let desktop;
   try {
     const args = process.env.SUPERDOT_HEADLESS === '1' ? ['--ozone-platform=headless', '.'] : ['.'];
-    desktop = await _electron.launch({ executablePath: require('electron'), args });
+    const launch = userData => _electron.launch({ executablePath: require('electron'),
+      args: ['--user-data-dir=' + userData, ...args] });
+    desktop = await launch(profile);
     const page = await desktop.firstWindow();
     await page.getByRole('heading', { name: 'Plan de ejemplo' }).waitFor();
     await page.getByRole('button', { name: 'Nueva conversación' }).press('Enter');
@@ -59,12 +66,44 @@ async function smoke() {
     assert.deepEqual(navigation, { blocked: true, current: 'superdot://demo/index.html' });
     assert.equal(desktop.windows().length, 1);
     assert.equal(requests, 0);
-    console.log('Electron: chat, agenda, teclado, sandbox y navegación bloqueada; 0 peticiones al servidor de prueba.');
+    await desktop.close();
+    desktop = await launch(profile);
+    const reopened = await desktop.firstWindow();
+    await reopened.getByRole('button', { name: 'Conversación 2' }).press('Enter');
+    await reopened.getByText('<b>Dato ficticio</b>', { exact: true }).waitFor();
+    assert(await reopened.getByRole('checkbox', { name: 'Pendiente de ejemplo' }).isChecked());
+    await reopened.locator('#reminders').getByText('Recordatorio de ejemplo').waitFor();
+    await reopened.evaluate(() => {
+      Storage.prototype.setItem = () => { throw new Error('Fallo de prueba'); };
+    });
+    await reopened.getByLabel('Nuevo pendiente').fill('No guardado');
+    await reopened.getByRole('button', { name: 'Añadir pendiente' }).press('Enter');
+    await reopened.getByText('No se guardaron los últimos cambios.', { exact: false }).waitFor();
+    const key = 'superdot.desktop.demo.v1';
+    const saved = await reopened.evaluate(name => localStorage.getItem(name), key);
+    assert(saved.includes('Pendiente de ejemplo') && !saved.includes('No guardado'));
+    await reopened.reload();
+    await reopened.evaluate(name => localStorage.setItem(name, '{dañado'), key);
+    await desktop.close();
+    desktop = await launch(profile);
+    const corrupt = await desktop.firstWindow();
+    await corrupt.getByText('No se pudo leer la copia local.', { exact: false }).waitFor();
+    await corrupt.getByRole('button', { name: 'Nueva conversación' }).press('Enter');
+    assert.equal(await corrupt.evaluate(name => localStorage.getItem(name), key), '{dañado');
+    await desktop.close();
+    desktop = await launch(otherProfile);
+    const isolated = await desktop.firstWindow();
+    await isolated.getByRole('heading', { name: 'Plan de ejemplo' }).waitFor();
+    assert.equal(await isolated.getByRole('checkbox', { name: 'Pendiente de ejemplo' }).count(), 0);
+    assert.equal(await isolated.evaluate(name => localStorage.getItem(name), key), null);
+    assert.equal(requests, 0);
+    console.log('Electron: reapertura, perfiles aislados, escritura fallida, corrupción y sandbox; 0 peticiones a prueba.');
   } finally {
     try {
       if (desktop) await desktop.close();
     } finally {
       probe.close();
+      await Promise.all([profile, otherProfile].map(directory => rm(directory, { recursive: true, force: true })));
     }
   }
 }

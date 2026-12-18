@@ -16,7 +16,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 app.whenReady().then(async () => {
-  const local = session.fromPartition('super-dot-desktop-demo');
+  const local = session.fromPartition('persist:super-dot-desktop-demo');
   local.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   local.setPermissionCheckHandler(() => false);
   local.on('will-download', event => event.preventDefault());

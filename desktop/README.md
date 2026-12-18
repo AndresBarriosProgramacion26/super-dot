@@ -1,8 +1,7 @@
 # Demo de escritorio de Super Dot
 
 Prototipo en español para Windows y Linux. Usa una conversación simulada,
-pendientes y una lista de recordatorios de ejemplo. Usa datos ficticios. Los
-cambios de esta sesión se pierden al cerrar y los recordatorios no emiten avisos.
+pendientes y una lista de recordatorios de ejemplo. Usa datos ficticios. Los recordatorios no emiten avisos.
 
 ## Arranque
 
@@ -31,3 +30,11 @@ La ventana carga tres recursos locales de una lista fija mediante
 superdot://demo. El renderer usa sandbox y aislamiento de contexto. La demo
 funciona sin puente al proceso principal, servidor Python, cuentas ni acceso
 a los datos de la aplicación web.
+
+## Datos de la demo
+
+El chat, pendientes y recordatorios se guardan en el perfil local de Electron.
+No se sincronizan ni se cifran por esta app. No ingreses datos reales o secretos.
+Una copia corrupta o de formato desconocido se conserva; la demo avisa y funciona
+en modo temporal. Si falla una escritura se conserva la última copia válida.
+No comparte datos con la app web ni concede acceso a archivos o red al chat.
