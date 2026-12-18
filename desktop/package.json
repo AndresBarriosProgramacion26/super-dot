@@ -1,0 +1,14 @@
+{
+  "name": "super-dot-desktop-demo",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node smoke.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "playwright-core": "1.62.0"
+  }
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Super Dot · Demo de escritorio</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/demo.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#message">Ir al mensaje</a>
+  <aside class="sidebar" aria-labelledby="workspace-title">
+    <header class="brand"><span class="mark" aria-hidden="true"></span><h1 id="workspace-title">Super Dot</h1></header>
+    <p class="mode">Demo de escritorio</p>
+    <button id="awake" type="button" aria-pressed="false" aria-describedby="awake-state" disabled>Mantener despierto</button>
+    <p class="mode" id="awake-state" role="status">Desactivado</p>
+    <p id="storage-status" role="status" hidden></p>
+    <button class="new-chat" id="new-chat" type="button">Nueva conversación</button>
+    <nav aria-label="Conversaciones locales"><ul id="conversations"></ul></nav>
+    <p class="session-note">Sin conexión. Usa datos ficticios. Los cambios se guardan en este perfil.</p>
+  </aside>
+  <main class="chat" aria-labelledby="chat-title">
+    <header class="chat-header"><h2 id="chat-title">Plan de ejemplo</h2><span>Respuesta simulada</span></header>
+    <div class="messages" id="messages" role="log" aria-label="Mensajes"></div>
+    <form id="chat-form" class="composer">
+      <label for="message">Mensaje</label>
+      <textarea id="message" rows="3" maxlength="2000" required placeholder="Escribe un mensaje de prueba…"></textarea>
+      <button type="submit">Enviar</button>
+    </form>
+  </main>
+  <aside class="agenda" aria-labelledby="agenda-title">
+    <h2 id="agenda-title">Agenda local</h2>
+    <section aria-labelledby="tasks-title">
+      <h3 id="tasks-title">Pendientes</h3>
+      <ul id="tasks"></ul>
+      <form id="task-form">
+        <label for="task">Nuevo pendiente</label>
+        <input id="task" maxlength="120" required>
+        <button type="submit">Añadir pendiente</button>
+      </form>
+    </section>
+    <section aria-labelledby="reminders-title">
+      <h3 id="reminders-title">Recordatorios</h3>
+      <p>Lista de prueba sin avisos.</p>
+      <ul id="reminders"></ul>
+      <form id="reminder-form">
+        <label for="reminder">Nuevo recordatorio</label>
+        <input id="reminder" maxlength="120" required>
+        <label for="reminder-time">Fecha y hora local</label>
+        <input id="reminder-time" type="datetime-local" required>
+        <button type="submit">Añadir recordatorio</button>
+      </form>
+    </section>
+    <p id="agenda-status" role="status"></p>
+  </aside>
+</body>
+</html>
