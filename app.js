@@ -159,21 +159,25 @@ async function saveEditedTask(base){
   setEditBusy(false);
   if(!saved)(failure?.status===409?editReview:editTitle).focus();
 }
+const taskSearch=$('task-search'), taskClearSearch=$('task-clear-search');
 function renderTasks(){
   $('count').textContent=state.tasks.filter(task=>!task.done).length+' abiertas';
   const list=$('task-list');list.replaceChildren();
   const filter=$('task-filter').value;
   const week=$('task-period').value==='week';
+  const query=taskSearch.value.trim().normalize('NFC').toLocaleLowerCase('es-CO');
+  taskClearSearch.disabled=!taskSearch.value;
   const today=new Date(), year=today.getFullYear(), month=today.getMonth(), day=today.getDate();
   const start=new Date(year,month,day).getTime(), end=new Date(year,month,day+7).getTime();
   const visible=state.tasks.filter(task=>{
     if(filter!=='all'&&!!task.done!==(filter==='done'))return false;
+    if(query&&!task.title.normalize('NFC').toLocaleLowerCase('es-CO').includes(query))return false;
     if(!week)return true;
     const date=task.due?new Date(task.due).getTime():NaN;
     return date>=start&&date<end;
   });
   const noMatches=state.tasks.length>0&&visible.length===0;
-  inform('task-empty',state.tasks.length===0?'Añade tu primer pendiente.':noMatches?(week?'No hay pendientes para estos filtros en los próximos 7 días.':'No hay pendientes con este estado.'):'');
+  inform('task-empty',state.tasks.length===0?'Añade tu primer pendiente.':noMatches?(week?'No hay pendientes para estos filtros en los próximos 7 días.':(query?'No hay pendientes para esta búsqueda.':'No hay pendientes con este estado.')):'');
   $('task-show-all').hidden=!noMatches;
   for(const task of visible){
     const li=document.createElement('li'), check=document.createElement('input'), label=document.createElement('label');
@@ -186,7 +190,7 @@ function renderTasks(){
       // The task may no longer belong to the active filter. Don't steal focus
       // if the user moved to another control while the request was pending.
       if(wasFocused&&document.activeElement===document.body){
-        ($(check.id)||$('task-filter')).focus();
+        ($(check.id)||(query?taskSearch:$('task-filter'))).focus();
       }
     });
     const edit=document.createElement('button');
@@ -227,9 +231,23 @@ window.addEventListener('focus',markOverdueTasks);
 setInterval(markOverdueTasks,30000);
 $('task-filter').addEventListener('change',renderTasks);
 $('task-period').addEventListener('change',renderTasks);
+taskSearch.addEventListener('input',renderTasks);
+function clearTaskSearch(){
+  taskSearch.value='';
+  taskSearch.focus();
+  renderTasks();
+}
+taskClearSearch.addEventListener('click',clearTaskSearch);
+taskSearch.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!event.isComposing&&taskSearch.value){
+    event.preventDefault();
+    clearTaskSearch();
+  }
+});
 $('task-show-all').addEventListener('click',()=>{
   $('task-filter').value='all';
   $('task-period').value='all';
+  taskSearch.value='';
   $('task-filter').focus();
   renderTasks();
 });
@@ -261,7 +279,7 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
     const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;setCatalogStatus('public',true);setCatalogStatus('youtube',cfg.youtube_enabled);setCatalogStatus('discord',cfg.discord_enabled);$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
-    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('task-period').disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
+    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('task-period').disabled=false;taskSearch.disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
   }catch(e){inform('chat-status',e.message,true)}
 })();
 
@@ -281,8 +299,24 @@ const reminderClearSearch=$('reminder-clear-search');
 const reminderPageSize=20, reminderPages=$('reminder-pages');
 const reminderPrev=$('reminder-prev'), reminderNext=$('reminder-next');
 let reminderPage=0;
+const reminderSummary=$('reminder-download-summary');
+reminderSummary.addEventListener('click',()=>{
+  if(reminderRows===null)return;
+  const counts={scheduled:0,paused:0,delivered:0,cancelled:0};
+  for(const {status} of reminderRows){
+    if(Object.hasOwn(counts,status))counts[status]++;
+  }
+  const payload=JSON.stringify({version:1,counts},null,2)+'\n';
+  const link=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([payload],{type:'application/json'}));
+  link.href=url;
+  link.download='super-dot-resumen-recordatorios.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),0);
+});
 function showReminders(rows){
   reminderRows=rows;
+  reminderSummary.disabled=false;
   drawReminders();
 }
 function drawReminders(){
