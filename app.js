@@ -162,7 +162,12 @@ async function saveEditedTask(base){
 function renderTasks(){
   $('count').textContent=state.tasks.filter(task=>!task.done).length+' abiertas';
   const list=$('task-list');list.replaceChildren();
-  for(const task of state.tasks){
+  const filter=$('task-filter').value;
+  const visible=state.tasks.filter(task=>filter==='all'||!!task.done===(filter==='done'));
+  const noMatches=state.tasks.length>0&&visible.length===0;
+  inform('task-empty',state.tasks.length===0?'Añade tu primer pendiente.':noMatches?'No hay pendientes con este estado.':'');
+  $('task-show-all').hidden=!noMatches;
+  for(const task of visible){
     const li=document.createElement('li'), check=document.createElement('input'), label=document.createElement('label');
     check.type='checkbox';check.id='task-'+task.id;check.checked=!!task.done;check.disabled=taskBusy;
     label.htmlFor=check.id;label.className=task.done?'done':'';label.textContent=task.title;
@@ -178,6 +183,12 @@ function renderTasks(){
     li.append(check,label,edit);list.append(li);
   }
 }
+$('task-filter').addEventListener('change',renderTasks);
+$('task-show-all').addEventListener('click',()=>{
+  $('task-filter').value='all';
+  $('task-filter').focus();
+  renderTasks();
+});
 function selectHint(){
   const p=providers.find(v=>v.id===$('provider').value);
   $('provider-info').textContent=!p?'':p.id==='demo'?'Modo de prueba local. No genera respuestas con IA.':p.id==='ollama'?'Modelo local: '+p.model:'Proveedor externo: '+p.model+' · revisa las condiciones y posibles cargos.';
@@ -206,7 +217,7 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
     const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;setCatalogStatus('public',true);setCatalogStatus('youtube',cfg.youtube_enabled);setCatalogStatus('discord',cfg.discord_enabled);$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
-    selectHint();renderMessages();renderTasks();$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
+    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
   }catch(e){inform('chat-status',e.message,true)}
 })();
 
