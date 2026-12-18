@@ -593,8 +593,8 @@ def check_task_conflict(browser, url, state_path, watch_page):
         expect(second.locator("#editor")).to_be_hidden()
         second.reload()
         expect(second.locator("#"+task_id)).to_be_checked()
-        expect(second.locator("#"+task_id+" + label")).to_contain_text(f"Borrador {width}")
-        expect(second.locator("#"+task_id+" + label time")).to_have_attribute("datetime", "2030-04-02T14:30:00.000Z")
+        expect(second.locator(f'label[for="{task_id}"]')).to_contain_text(f"Borrador {width}")
+        expect(second.locator(f'label[for="{task_id}"] time')).to_have_attribute("datetime", "2030-04-02T14:30:00.000Z")
         assert second.evaluate("document.documentElement.scrollWidth <= innerWidth")
         first.close()
         second.close()
@@ -947,6 +947,99 @@ def check_task_week(browser):
                     worker.join(timeout=2)
 
 
+def check_reminder_pages_and_overdue_tasks(browser):
+    fixed = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
+    for width in (390, 1280):
+        with TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            times = [fixed - timedelta(seconds=1), fixed, fixed + timedelta(seconds=20), None,
+                     fixed - timedelta(seconds=1)]
+            state_path.write_text(json.dumps({
+                "provider": "demo", "messages": [],
+                "tasks": [
+                    {"id": f"task{i}", "title": f"Prueba {i}",
+                     "due": due.isoformat() if due else "", "done": i == 4}
+                    for i, due in enumerate(times)
+                ],
+                "reminders": [
+                    {"id": f"r{i}", "title": f"{'Turno' if i<=41 else 'Otro'} {i:02d}",
+                     "due": f"2030-02-01T12:{i:02d}:00Z", "status": "scheduled"}
+                    for i in range(1, 46)
+                ]
+            }), encoding="utf-8")
+            with create_server(0, state_path, {}, clock=lambda: fixed) as server:
+                worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+                worker.start()
+                url = f"http://127.0.0.1:{server.server_port}"
+                page = browser.new_page(viewport={"width": width, "height": 844}, timezone_id="America/Bogota")
+                try:
+                    page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/") else route.abort())
+                    page.clock.install(time=fixed)
+                    page.clock.pause_at(fixed + timedelta(seconds=1))
+                    page.clock.set_fixed_time(fixed)
+                    page.goto(url)
+                    badges = page.locator("#task-list .task-overdue:visible")
+                    expect(badges).to_have_count(1)
+                    expect(page.locator("#task-task0")).to_have_accessible_description("Vencido")
+                    expect(page.locator("#task-task2")).not_to_have_accessible_description("Vencido")
+                    page.clock.set_fixed_time(fixed + timedelta(seconds=30))
+                    page.evaluate("window.dispatchEvent(new Event('focus'))")
+                    expect(badges).to_have_count(3)
+                    expect(page.locator("#task-task2")).to_have_accessible_description("Vencido")
+                    expect(page.locator("#task-task4")).not_to_have_accessible_description("Vencido")
+
+                    rows = page.locator("#reminder-list li strong")
+                    previous = page.get_by_role("button", name="Recordatorios anteriores")
+                    following = page.get_by_role("button", name="Recordatorios siguientes")
+                    reminder_range = page.locator("#reminder-page-range")
+                    search = page.get_by_label("Buscar recordatorio", exact=True)
+                    status = page.get_by_label("Estado de recordatorios", exact=True)
+                    expect(rows).to_have_count(20)
+                    expect(reminder_range).to_have_text("1–20 de 45 recordatorios que coinciden.")
+                    expect(previous).to_have_attribute("aria-disabled", "true")
+                    original = state_path.read_bytes()
+                    reminder_requests = []
+                    page.on("request", lambda request: reminder_requests.append(request.method)
+                            if "/api/reminders" in request.url else None)
+                    with page.expect_request_finished(
+                        lambda request: request.url.endswith("/api/reminders/cancel"), timeout=10000
+                    ) as cancel:
+                        following.press("Enter")
+                        expect(following).to_be_focused()
+                        expect(reminder_range).to_have_text("21–40 de 45 recordatorios que coinciden.")
+                        expect(rows.first).to_have_text("Turno 21")
+                        following.press("Enter")
+                        expect(rows).to_have_count(5)
+                        expect(following).to_have_attribute("aria-disabled", "true")
+                        following.press("Enter")
+                        expect(rows).to_have_count(5)
+                        previous.press("Enter")
+                        expect(reminder_range).to_have_text("21–40 de 45 recordatorios que coinciden.")
+                        status.press("ArrowDown")
+                        expect(reminder_range).to_have_text("1–20 de 45 recordatorios que coinciden.")
+                        search.fill("turno")
+                        expect(reminder_range).to_have_text("1–20 de 41 recordatorios que coinciden.")
+                        following.press("Enter")
+                        following.press("Enter")
+                        expect(rows).to_have_text(["Turno 41"])
+                        assert state_path.read_bytes() == original
+                        page.get_by_role("button", name="Cancelar recordatorio Turno 41", exact=True).press("Enter")
+                    assert cancel.value.method == "POST"
+                    assert reminder_requests == ["POST"]
+                    expect(reminder_range).to_have_text("21–40 de 40 recordatorios que coinciden.")
+                    expect(status).to_be_focused()
+                    expect(search).to_have_value("turno")
+                    search.fill("otro")
+                    expect(rows).to_have_count(4)
+                    expect(following).to_be_hidden()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                    print(f"Reminder pages and overdue tasks: 45 synthetic reminders, focus and clock at {width}px")
+                finally:
+                    page.close()
+                    server.shutdown()
+                    worker.join(timeout=2)
+
+
 def main():
     now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
     tool_calls = []
@@ -969,6 +1062,7 @@ def main():
                 )
                 check_task_filters(browser)
                 check_task_week(browser)
+                check_reminder_pages_and_overdue_tasks(browser)
                 check_provider_history(browser)
                 page = browser.new_page(
                     viewport={"width": 390, "height": 844}, timezone_id="America/New_York"

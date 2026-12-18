@@ -196,9 +196,35 @@ function renderTasks(){
     edit.setAttribute('aria-label','Editar '+task.title);
     edit.disabled=taskBusy;
     edit.onclick=()=>openEditor(task);
-    li.append(check,label,edit);list.append(li);
+    const details=document.createElement('div');
+    details.className='task-details';
+    details.append(label);
+    const timestamp=task.due?new Date(task.due).getTime():NaN;
+    if(!task.done&&Number.isFinite(timestamp)){
+      const badge=document.createElement('span');
+      badge.id='task-overdue-'+task.id;
+      badge.className='task-overdue';
+      badge.dataset.timestamp=String(timestamp);
+      badge.textContent='Vencido';
+      badge.hidden=true;
+      details.append(badge);
+    }
+    li.append(check,details,edit);list.append(li);
+  }
+  markOverdueTasks();
+}
+function markOverdueTasks(){
+  const now=Date.now();
+  for(const badge of $('task-list').querySelectorAll('.task-overdue')){
+    const overdue=Number(badge.dataset.timestamp)<now;
+    badge.hidden=!overdue;
+    const checkbox=badge.parentElement.parentElement.querySelector('input');
+    if(overdue)checkbox.setAttribute('aria-describedby',badge.id);
+    else checkbox.removeAttribute('aria-describedby');
   }
 }
+window.addEventListener('focus',markOverdueTasks);
+setInterval(markOverdueTasks,30000);
 $('task-filter').addEventListener('change',renderTasks);
 $('task-period').addEventListener('change',renderTasks);
 $('task-show-all').addEventListener('click',()=>{
@@ -252,6 +278,9 @@ reminderFrequency.onchange=()=>{
 let reminderVersion=0, reminderSnapshot='', reminderBusy=false, reminderRows=null;
 const reminderFilter=$('reminder-filter'), reminderSearch=$('reminder-search');
 const reminderClearSearch=$('reminder-clear-search');
+const reminderPageSize=20, reminderPages=$('reminder-pages');
+const reminderPrev=$('reminder-prev'), reminderNext=$('reminder-next');
+let reminderPage=0;
 function showReminders(rows){
   reminderRows=rows;
   drawReminders();
@@ -261,9 +290,8 @@ function drawReminders(){
   const query=reminderSearch.value.trim().normalize('NFC').toLocaleLowerCase('es-CO');
   reminderClearSearch.disabled=!reminderSearch.value;
   if(rows===null)return;
-  const signature=JSON.stringify([rows,filter,query]);
+  const signature=JSON.stringify([rows,filter,query,reminderPage]);
   if(signature===reminderSnapshot)return;
-  reminderSnapshot=signature;
   const list=$('reminder-list'), entries=[];
   const scheduled=rows.filter(r=>r.status==='scheduled').sort((a,b)=>new Date(a.due)-new Date(b.due));
   const paused=rows.filter(r=>r.status==='paused');
@@ -280,7 +308,18 @@ function drawReminders(){
     'No hay recordatorios que coincidan.'):'';
   matches.hidden=!narrowed;
   if(matches.textContent!==result)matches.textContent=result;
-  for(const r of visible){
+  const lastPage=Math.max(0,Math.ceil(visible.length/reminderPageSize)-1);
+  reminderPage=Math.min(reminderPage,lastPage);
+  reminderSnapshot=JSON.stringify([rows,filter,query,reminderPage]);
+  const offset=reminderPage*reminderPageSize, end=Math.min(offset+reminderPageSize,visible.length);
+  const hadPageFocus=reminderPages.contains(document.activeElement);
+  reminderPages.hidden=lastPage===0;
+  reminderPrev.setAttribute('aria-disabled',String(reminderPage===0));
+  reminderNext.setAttribute('aria-disabled',String(reminderPage===lastPage));
+  const range=$('reminder-page-range');
+  const rangeText=lastPage?`${offset+1}–${end} de ${visible.length} recordatorios que coinciden.`:'';
+  if(range.textContent!==rangeText)range.textContent=rangeText;
+  for(const r of visible.slice(offset,end)){
     const li=document.createElement('li'), title=document.createElement('strong'), detail=document.createElement('span');
     title.textContent=r.title;
     const local=value=>{
@@ -315,14 +354,27 @@ function drawReminders(){
   }
   const focused=list.contains(document.activeElement)?document.activeElement:null;
   list.replaceChildren(...entries);
-  if(focused)($(focused.id)||(filter?reminderFilter:query?reminderSearch:$('reminder-add'))).focus();
+  const fallback=filter?reminderFilter:query?reminderSearch:$('reminder-add');
+  if(focused)($(focused.id)||fallback).focus();
+  if(hadPageFocus&&reminderPages.hidden)(filter?reminderFilter:reminderSearch).focus();
 }
-reminderFilter.addEventListener('change',drawReminders);
-reminderSearch.addEventListener('input',drawReminders);
+function resetReminderPage(){
+  reminderPage=0;
+  drawReminders();
+}
+reminderFilter.addEventListener('change',resetReminderPage);
+reminderSearch.addEventListener('input',resetReminderPage);
+for(const [button,step] of [[reminderPrev,-1],[reminderNext,1]]){
+  button.addEventListener('click',()=>{
+    if(button.getAttribute('aria-disabled')==='true')return;
+    reminderPage+=step;
+    drawReminders();
+  });
+}
 reminderClearSearch.addEventListener('click',()=>{
   reminderSearch.value='';
   reminderSearch.focus();
-  drawReminders();
+  resetReminderPage();
 });
 async function refreshReminders(){
   if(reminderBusy||document.hidden)return;
