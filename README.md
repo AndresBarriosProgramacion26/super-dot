@@ -2,6 +2,14 @@
 
 Asistente personal de código abierto, en español y pensado para uso individual. Con una sola interfaz puedes cambiar de IA, continuar la conversación de cada proveedor y guardar pendientes con fecha opcional.
 
+[Prueba la demo sin claves](#primer-arranque) · [Tu primera contribución](https://github.com/AndresBarriosProgramacion26/super-dot/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [Hoja de ruta](ROADMAP.md)
+
+## Por dónde empezar
+
+- **Pruébalo:** la demo local de la versión web permite usar un chat simulado y guardar pendientes sin iniciar sesión. No necesita claves ni pago.
+- **Ayuda con una tarea concreta:** comprueba [un pendiente con fecha al recargar](https://github.com/AndresBarriosProgramacion26/super-dot/issues/2), mejora [el mensaje cuando falla el chat](https://github.com/AndresBarriosProgramacion26/super-dot/issues/6) o ayuda con [la guía de pruebas sin claves](https://github.com/AndresBarriosProgramacion26/super-dot/issues/1). Revisa primero que la tarea siga libre. La [guía para contribuir](CONTRIBUTING.md) explica cómo probar y enviar el cambio.
+- **Sigue el escritorio:** el [prototipo de Windows y Linux](https://github.com/AndresBarriosProgramacion26/super-dot/pull/66) sigue en borrador. La persistencia local se probó en Linux; Windows sigue pendiente de verificación y aún no hay instaladores.
+
 ## Primer arranque
 
 Con Python 3.11 o superior, sin instalar paquetes de Python:
