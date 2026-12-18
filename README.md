@@ -12,6 +12,10 @@ python3 server.py
 
 En Windows también puedes usar `py -3 server.py`. Abre **http://127.0.0.1:8765** en el mismo equipo. El modo Demo no pide claves ni usa IA; permite probar el chat y los pendientes. El historial y los pendientes se guardan en disco. No expongas el servidor a Internet: no tiene cuentas multiusuario.
 
+## Demo de escritorio
+
+El [prototipo de escritorio](desktop/README.md) ofrece chat simulado y agenda de prueba en una ventana de Electron para Windows y Linux. Usa datos ficticios de la sesión.
+
 ## Proveedores
 
 | Opción | Variables de entorno antes de arrancar | Cómo funciona |
