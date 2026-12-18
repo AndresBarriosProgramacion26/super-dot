@@ -31,7 +31,20 @@ En **Mis pendientes**, elige **Editar** junto a la tarea. Puedes cambiar el tít
 
 ## Programar un recordatorio local
 
-Escribe el aviso y su fecha en **Recordatorios locales**. Puedes cancelar uno que siga programado. El servidor registra la entrega a la hora indicada incluso con la pestaña cerrada, mientras siga encendido. Si estuvo apagado, registrará los vencidos al reiniciar. Vuelve al tablero para ver el recibo, con la hora programada y la hora real. No usa IA ni envía notificaciones del sistema o correo. La copia JSON de chats y pendientes todavía no incluye recordatorios.
+Escribe el aviso y su fecha en **Recordatorios locales**. Puedes cancelar uno que siga programado. El servidor registra la entrega a la hora indicada incluso con la pestaña cerrada, mientras siga encendido. Si estuvo apagado, registra como máximo un aviso pendiente por recordatorio al reiniciar. Vuelve al tablero para ver el recibo, con la hora programada y la hora real. No usa IA ni envía notificaciones del sistema o correo. La copia JSON de chats y pendientes todavía no incluye recordatorios.
+
+Puedes programar un aviso **Una vez**, **Diaria** o **Semanal**. Las repeticiones
+conservan la hora de la primera fecha y, en modo semanal, su día de la semana en
+la zona IANA indicada (por ejemplo, `America/Bogota`). El servidor necesita los
+datos de zonas horarias del sistema. Si una hora se repite, el aviso usa el
+primer instante. Si no existe por un cambio de hora, se desplaza por la duración
+del salto ese día y después vuelve a la hora habitual.
+
+Al recuperar un aviso vencido, Super Dot calcula el siguiente vencimiento futuro
+sin reproducir los avisos omitidos. El recibo distingue la fecha programada del
+último aviso, la hora en que se registró y la próxima fecha. Se guardan juntas en
+una sola escritura. Cancelar detiene las entregas futuras.
+Usa una sola instancia del servidor por archivo de estado.
 
 ## Exportar una copia local
 

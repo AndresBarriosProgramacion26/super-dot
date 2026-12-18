@@ -192,6 +192,69 @@ class AppTests(unittest.TestCase):
         self.assertEqual(rows[1], {**second, "status": "cancelled"})
         self.assertEqual(self.calls, [])
 
+    def test_recurring_reminders_restart_advance_and_cancel_in_bogota(self):
+        now = [datetime(2030, 1, 1, 13, tzinfo=timezone.utc)]
+        path = "/api/reminders"
+
+        def make_server():
+            return create_server(0, self.state, {}, clock=lambda: now[0])
+
+        first = self.serve(make_server())
+        schedule = {"frequency": "weekly", "zone": "America/Bogota", "anchor": "2030-01-01T09:00"}
+        for changes in ({"frequency": "monthly"}, {"zone": "../etc/passwd"}, {"zone": "America/Inexistente"},
+                        {"anchor": "2030-02-30T09:00"}, {"anchor": "2030-01-01T09:00Z"}):
+            self.assertEqual(self.api(path, {"title": "Agenda", "schedule": {**schedule, **changes}}, app=first)[0], 400)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.api(path, {"title": "Agenda", "due": "2030-01-01T14:00:00Z", "schedule": schedule},
+                                  app=first)[0], 400)
+        result = self.api(path, {"title": "Agenda", "schedule": schedule}, app=first)
+        job, = result[1]["reminders"]
+        self.assertEqual((job["due"], job["schedule"]), ("2030-01-01T14:00:00Z", schedule))
+        first.shutdown()
+
+        # A long outage still causes one write, even if two ticks race.
+        now[0] = datetime(2030, 1, 20, 15, tzinfo=timezone.utc)
+        with make_server() as recovered:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda _: recovered.service_actions(), range(2)))
+            saved = json.loads(self.state.read_bytes())["reminders"][0]
+            self.assertEqual(saved, {**job, "last_scheduled_due": job["due"],
+                                     "delivered_at": "2030-01-20T15:00:00Z", "due": "2030-01-22T14:00:00Z"})
+        before = (self.state.read_bytes(), self.state.stat().st_mtime_ns)
+        with make_server() as restarted:
+            restarted.service_actions()
+        self.assertEqual((self.state.read_bytes(), self.state.stat().st_mtime_ns), before)
+
+        now[0] = datetime(2030, 1, 22, 14, tzinfo=timezone.utc)
+        second = make_server()
+        second.service_actions()
+        delivered = json.loads(self.state.read_bytes())["reminders"][0]
+        self.assertEqual((delivered["due"], delivered["last_scheduled_due"], delivered["delivered_at"]),
+                         ("2030-01-29T14:00:00Z", "2030-01-22T14:00:00Z", "2030-01-22T14:00:00Z"))
+        self.serve(second)
+        self.assertEqual(self.api(path + "/cancel", {"id": job["id"]}, app=second)[0], 200)
+        second.shutdown()
+        now[0] = datetime(2030, 2, 28, 14, tzinfo=timezone.utc)
+        before = self.state.read_bytes()
+        with make_server() as restarted:
+            restarted.service_actions()
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(json.loads(before)["reminders"][0], {**delivered, "status": "cancelled"})
+
+    def test_daily_recurrence_uses_wall_time_through_dst(self):
+        from reminder_schedule import first_occurrence, next_occurrence
+
+        spring = {"frequency": "daily", "zone": "America/New_York", "anchor": "2030-03-09T02:30"}
+        first = first_occurrence(spring)
+        self.assertEqual(first.isoformat(), "2030-03-09T07:30:00+00:00")
+        shifted = next_occurrence(spring, first)
+        self.assertEqual(shifted.isoformat(), "2030-03-10T07:30:00+00:00")
+        self.assertEqual(next_occurrence(spring, shifted).isoformat(), "2030-03-11T06:30:00+00:00")
+        fall = {**spring, "anchor": "2030-11-03T01:30"}
+        earlier = first_occurrence(fall)
+        self.assertEqual(earlier.isoformat(), "2030-11-03T05:30:00+00:00")
+        self.assertEqual(next_occurrence(fall, earlier).isoformat(), "2030-11-04T06:30:00+00:00")
+
     def test_restore_validates_previews_and_requires_unchanged_state(self):
         backup = {"schema_version": 1, "messages": [
             {"provider": "gemini", "role": "assistant", "content": "Ensayo válido"}],

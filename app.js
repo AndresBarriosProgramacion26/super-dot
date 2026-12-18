@@ -213,6 +213,13 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
 
 // This queue is independent of chat: no model can schedule or execute a reminder.
 const reminderLabels={scheduled:'Programado',delivered:'Entregado',cancelled:'Cancelado'};
+const reminderFrequency=$('reminder-frequency'), reminderZone=$('reminder-zone');
+reminderFrequency.onchange=()=>{
+  const recurring=Boolean(reminderFrequency.value);
+  $('reminder-zone-label').hidden=!recurring;
+  reminderZone.disabled=!recurring;
+  reminderZone.required=recurring;
+};
 let reminderVersion=0, reminderSnapshot='', reminderBusy=false;
 function showReminders(rows){
   const signature=JSON.stringify(rows);
@@ -227,8 +234,18 @@ function showReminders(rows){
   for(const r of [...scheduled,...finished]){
     const li=document.createElement('li'), title=document.createElement('strong'), detail=document.createElement('span');
     title.textContent=r.title;
-    const local=value=>new Date(value).toLocaleString('es-CO');
-    detail.textContent=reminderLabels[r.status]+' · '+local(r.due)+(r.delivered_at?' · Registrado: '+local(r.delivered_at):'');
+    const local=value=>{
+      const date=new Date(value);
+      try{return date.toLocaleString('es-CO',r.schedule?{timeZone:r.schedule.zone}:{})}
+      catch(error){if(error instanceof RangeError)return value+' (UTC)';throw error}
+    };
+    const mode=r.schedule
+      ?(r.schedule.frequency==='daily'?'Diaria':'Semanal')+' ('+r.schedule.zone+')'
+      :'Una vez';
+    const next=r.status==='scheduled'?' · Próximo aviso: '+local(r.due):' · '+local(r.due);
+    detail.textContent=reminderLabels[r.status]+' · '+mode+next+
+      (r.last_scheduled_due?' · Último aviso programado: '+local(r.last_scheduled_due):'')+
+      (r.delivered_at?' · Registrado: '+local(r.delivered_at):'');
     li.append(title,detail);
     if(r.status==='scheduled'){
       const button=document.createElement('button');button.type='button';
@@ -262,11 +279,19 @@ async function mutateReminder(path,body,cancelling=false){
 }
 $('reminder-form').addEventListener('submit',async event=>{
   event.preventDefault();
-  const title=$('reminder-title').value.trim(), input=$('reminder-time').value, date=new Date(input);
-  if(!title||!input||Number.isNaN(date.getTime())){inform('reminder-status','Escribe el texto y elige la fecha y hora.',true);return;}
-  const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
-  if(local!==input.slice(0,16)){inform('reminder-status','Esa hora no existe en tu zona horaria. Elige otra.',true);return;}
-  if(await mutateReminder('/api/reminders',{title,due:date.toISOString()})){
+  const title=$('reminder-title').value.trim(), input=$('reminder-time').value;
+  if(!title||!input){inform('reminder-status','Escribe el texto y elige la fecha y hora.',true);return;}
+  const body={title};
+  if(reminderFrequency.value){
+    body.schedule={frequency:reminderFrequency.value,zone:reminderZone.value.trim(),anchor:input};
+  }else{
+    const date=new Date(input);
+    if(Number.isNaN(date.getTime())){inform('reminder-status','Elige una fecha y hora válidas.',true);return;}
+    const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    if(local!==input.slice(0,16)){inform('reminder-status','Esa hora no existe en tu zona horaria. Elige otra.',true);return;}
+    body.due=date.toISOString();
+  }
+  if(await mutateReminder('/api/reminders',body)){
     if($('reminder-title').value.trim()===title)$('reminder-title').value='';
     if($('reminder-time').value===input)$('reminder-time').value='';
   }

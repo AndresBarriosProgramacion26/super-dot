@@ -21,6 +21,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 
 from browser_demo import BrowserDemo
+from reminder_schedule import first_occurrence, next_occurrence
 
 BROWSER_DEMO_ROOT = "/api/browser-demo"
 BROWSER_DEMO_ROUTES = {BROWSER_DEMO_ROOT + "/" + step for step in ("open", "close-tab", "close-session")}
@@ -739,7 +740,14 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                             continue
                         due = utc_instant(job["due"])
                         if due <= now:
-                            job.update(status="delivered", delivered_at=now.isoformat().replace("+00:00", "Z"))
+                            job["delivered_at"] = now.isoformat().replace("+00:00", "Z")
+                            if "schedule" in job:
+                                job["last_scheduled_due"] = job["due"]
+                                due = next_occurrence(job["schedule"], now)
+                                job["due"] = due.isoformat().replace("+00:00", "Z")
+                                future.append(due)
+                            else:
+                                job["status"] = "delivered"
                             changed = True
                         else:
                             future.append(due)
@@ -947,7 +955,14 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                             title, due = inp.get("title"), inp.get("due")
                             if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
                                 raise ValueError("Escribe un recordatorio de 1 a 120 caracteres.")
-                            instant = utc_instant(due)
+                            if set(inp) == {"title", "schedule"}:
+                                schedule = inp["schedule"]
+                                instant = first_occurrence(schedule)
+                            elif set(inp) == {"title", "due"}:
+                                schedule = None
+                                instant = utc_instant(due)
+                            else:
+                                raise ValueError("Indica una fecha única o una programación recurrente.")
                             if instant <= clock():
                                 raise ValueError("Elige una fecha y hora futuras.")
                             scheduled = [job for job in jobs if job["status"] == "scheduled"]
@@ -958,6 +973,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                             jobs = finished + scheduled + [{
                                 "id": uuid.uuid4().hex, "title": title.strip(),
                                 "due": instant.isoformat().replace("+00:00", "Z"), "status": "scheduled",
+                                **({"schedule": schedule} if schedule is not None else {}),
                             }]
                         else:
                             job = next((j for j in jobs if j["id"] == inp.get("id")), None)
