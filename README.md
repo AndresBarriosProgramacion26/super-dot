@@ -127,6 +127,11 @@ Admite el encabezado delimitado por tres guiones con los campos name y
 description de una línea. Los demás campos quedan fuera de la vista previa.
 El cuerpo Markdown se muestra sin renderizar. Usa datos ficticios.
 
+En el mismo panel, **Verificación de cambios (inspirada en ECC)** abre una
+guía de revisión manual sin interrumpir tu borrador ni ejecutar pruebas.
+La guía es original y toma como referencia el enfoque de
+[verification-loop de ECC](https://github.com/affaan-m/ECC/blob/main/skills/verification-loop/SKILL.md).
+
 Esta es la base de un catálogo de herramientas y de guías reutilizables, no autoentrenamiento del modelo. Un soporte futuro de [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) conectaría herramientas explícitamente habilitadas; una guía es un procedimiento local, no un permiso para actuar. Las guías aún se limitan a GitHub. La navegación de sitios nuevos todavía no está conectada. No se intenta eludir verificaciones de sitios.
 
 ## Verificar

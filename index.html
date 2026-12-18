@@ -131,6 +131,16 @@
   <details id="skill-preview">
     <summary>Previsualizar una guía SKILL.md</summary>
     <p id="skill-preview-help">Solo vista previa. Elige un archivo UTF-8 de hasta 64 KiB o pega el texto. Evita incluir claves o datos privados.</p>
+    <details id="skill-verification-guide">
+      <summary>Verificación de cambios (inspirada en ECC)</summary>
+      <p>Guía incluida para revisión manual. Abrirla no realiza comprobaciones.</p>
+      <ol>
+        <li><strong>Alcance.</strong> Define qué debe cambiar y revisa los archivos modificados para detectar cambios ajenos a la tarea.</li>
+        <li><strong>Pruebas locales.</strong> Prueba el flujo habitual con datos ficticios. Incluye un caso esperado, un error y, si procede, una comprobación de que lo anterior sigue funcionando.</li>
+        <li><strong>Resultado.</strong> Anota lo que ejecutaste o comprobaste manualmente, en qué entorno y qué observaste. Distingue los datos simulados de las comprobaciones reales.</li>
+        <li><strong>Pendientes.</strong> Enumera lo que falló o quedó sin probar y por qué. Deja constancia de cualquier paso necesario para verificarlo.</li>
+      </ol>
+    </details>
     <label for="skill-file">Archivo local SKILL.md</label>
     <input id="skill-file" type="file" accept=".md,text/markdown,text/plain" aria-describedby="skill-preview-help">
     <form id="skill-preview-form" aria-describedby="skill-preview-help">
