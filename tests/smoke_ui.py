@@ -729,6 +729,62 @@ def check_provider_history(browser):
             worker.join(timeout=2)
 
 
+
+def check_task_filters(browser):
+    for width in (390, 1280):
+        with TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            with create_server(0, state_path, {}) as server:
+                worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+                worker.start()
+                url = f"http://127.0.0.1:{server.server_port}"
+                page = browser.new_page(viewport={"width": width, "height": 844})
+                try:
+                    page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/") else route.abort())
+                    page.goto(url)
+                    selector = page.get_by_label("Estado de los pendientes")
+                    expect(selector).to_be_enabled()
+                    empty = page.locator("#task-empty")
+                    expect(empty).to_have_text("Añade tu primer pendiente.")
+                    title = page.get_by_label("Nuevo pendiente")
+                    title.fill("Ensayo abierto")
+                    title.press("Enter")
+                    expect(empty).to_be_empty()
+                    expect(title).to_be_focused()
+                    selector.press("End")
+                    expect(selector).to_have_value("done")
+                    expect(empty).to_have_text("No hay pendientes con este estado.")
+                    expect(selector).to_be_focused()
+                    selector.press("Tab")
+                    reset = page.get_by_role("button", name="Ver todos", exact=True)
+                    expect(reset).to_be_focused()
+                    reset.press("Enter")
+                    expect(selector).to_be_focused()
+                    expect(selector).to_have_value("all")
+                    title.fill("Ensayo terminado")
+                    title.press("Enter")
+                    page.get_by_role("checkbox", name="Ensayo terminado").check()
+                    expect(page.locator("#count")).to_have_text("1 abiertas")
+                    before = state_path.read_bytes()
+                    labels = page.locator("#task-list label")
+                    order = labels.all_text_contents()
+                    selector.press("Home")
+                    selector.press("ArrowDown")
+                    expect(selector).to_have_value("open")
+                    expect(labels).to_have_text(["Ensayo abierto"])
+                    selector.press("End")
+                    expect(labels).to_have_text(["Ensayo terminado"])
+                    expect(page.locator("#count")).to_have_text("1 abiertas")
+                    selector.press("Home")
+                    expect(labels).to_have_text(order)
+                    assert state_path.read_bytes() == before
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    print(f"Task filters and empty states: keyboard, focus and state intact at {width}px")
+                finally:
+                    page.close()
+                    server.shutdown()
+                    worker.join(timeout=2)
+
 def main():
     now = [datetime(2030, 1, 1, 12, tzinfo=timezone.utc)]
     tool_calls = []
@@ -749,6 +805,7 @@ def main():
                 browser = playwright.chromium.launch(
                     **({"executable_path": executable} if executable else {})
                 )
+                check_task_filters(browser)
                 check_provider_history(browser)
                 page = browser.new_page(
                     viewport={"width": 390, "height": 844}, timezone_id="America/New_York"
