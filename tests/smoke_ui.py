@@ -836,6 +836,9 @@ def check_task_filters(browser):
                     expect(period).to_be_focused()
                     period.press("Tab")
                     page.get_by_label("Buscar pendiente por título").press("Tab")
+                    order = page.get_by_label("Orden de los pendientes")
+                    expect(order).to_be_focused()
+                    order.press("Tab")
                     reset = page.get_by_role("button", name="Ver todos", exact=True)
                     expect(reset).to_be_focused()
                     reset.press("Enter")
@@ -878,6 +881,81 @@ def check_task_filters(browser):
                     page.close()
                     server.shutdown()
                     worker.join(timeout=2)
+
+
+def check_task_priorities(browser):
+    fixed = datetime(2030, 4, 1, 12, tzinfo=timezone.utc)
+    due = "2030-04-02T14:30:00.000Z"
+    fixtures = [
+        {"id": "low", "title": "Ensayo bajo", "priority": "low"},
+        {"id": "legacy", "title": "Ensayo anterior"},
+        {"id": "normal-1", "title": "Ensayo normal A", "priority": "normal"},
+        {"id": "normal-2", "title": "Ensayo normal B"},
+        {"id": "done", "title": "Ensayo completado", "done": True, "priority": "high"},
+        {"id": "undated", "title": "Ensayo sin fecha", "due": "", "priority": "high"},
+        {"id": "other", "title": "Otra búsqueda", "priority": "high"},
+    ]
+    for width in (390, 1280):
+        with TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            state_path.write_text(json.dumps({"provider": "demo", "messages": [], "tasks": [
+                {"due": due, "done": False, **task} for task in fixtures
+            ]}), encoding="utf-8")
+            with create_server(0, state_path, {}) as server:
+                worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+                worker.start()
+                url = f"http://127.0.0.1:{server.server_port}"
+                pages = [browser.new_page(viewport={"width": width, "height": 844}, timezone_id="UTC")
+                         for _ in range(2)]
+                first, second = pages
+                try:
+                    for page in pages:
+                        page.clock.set_fixed_time(fixed)
+                        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/") else route.abort())
+                        page.goto(url)
+                        page.get_by_role("button", name="Editar Ensayo anterior", exact=True).press("Enter")
+                        expect(page.locator("#edit-priority")).to_have_value("normal")
+                    first.locator("#edit-priority").press("Home")
+                    first.locator("#save-edit").press("Enter")
+                    expect(first.get_by_role("button", name="Editar Ensayo anterior", exact=True)).to_be_focused()
+                    before = state_path.read_bytes()
+                    second.locator("#edit-priority").press("End")
+                    with second.expect_response(lambda response: response.url.endswith("/api/tasks/edit")) as conflict:
+                        second.locator("#save-edit").press("Enter")
+                    assert conflict.value.status == 409 and state_path.read_bytes() == before
+                    review = second.locator("#edit-review")
+                    expect(review).to_be_focused()
+                    review.press("Enter")
+                    expect(second.locator("#edit-saved-version")).to_contain_text("Prioridad Alta")
+                    expect(second.locator("#edit-priority")).to_have_value("low")
+                    second.keyboard.press("Escape")
+                    first.reload()
+                    expect(first.locator('label[for="task-legacy"] time')).to_have_attribute("datetime", due)
+                    expect(first.locator("#task-legacy")).not_to_be_checked()
+                    first.locator("#task-search").fill("ensayo")
+                    first.locator("#task-filter").press("ArrowDown")
+                    first.locator("#task-period").press("End")
+                    rows = first.locator("#task-list input")
+                    original = ["task-low", "task-legacy", "task-normal-1", "task-normal-2"]
+                    expect(rows).to_have_count(len(original))
+                    assert rows.evaluate_all("(rows) => rows.map(row => row.id)") == original
+                    order = first.locator("#task-order")
+                    order.press("End")
+                    expect(order).to_be_focused()
+                    expect(order).to_have_value("priority")
+                    assert rows.evaluate_all("(rows) => rows.map(row => row.id)") == [
+                        "task-legacy", "task-normal-1", "task-normal-2", "task-low"]
+                    order.press("Home")
+                    assert rows.evaluate_all("(rows) => rows.map(row => row.id)") == original
+                    assert state_path.read_bytes() == before
+                    assert first.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    print(f"Task priority: two tabs, keyboard, stable combined filters and persistence at {width}px")
+                finally:
+                    for page in pages:
+                        page.close()
+                    server.shutdown()
+                    worker.join(timeout=2)
+
 
 def check_task_week(browser):
     for width, zone, start in (
@@ -933,6 +1011,9 @@ def check_task_week(browser):
                     expect(page.locator("#task-empty")).to_contain_text("próximos 7 días")
                     period.press("Tab")
                     page.get_by_label("Buscar pendiente por título").press("Tab")
+                    sort_control = page.get_by_label("Orden de los pendientes")
+                    expect(sort_control).to_be_focused()
+                    sort_control.press("Tab")
                     reset = page.get_by_role("button", name="Ver todos", exact=True)
                     expect(reset).to_be_focused()
                     reset.press("Enter")
@@ -1093,6 +1174,7 @@ def main():
                 browser = playwright.chromium.launch(
                     **({"executable_path": executable} if executable else {})
                 )
+                check_task_priorities(browser)
                 check_task_filters(browser)
                 check_task_week(browser)
                 check_reminder_pages_and_overdue_tasks(browser)

@@ -80,6 +80,9 @@ def infer(provider, history, env):
         raise RuntimeError("El proveedor no respondió con contenido válido. Revisa la configuración y vuelve a intentar.") from exc
 
 
+TASK_PRIORITIES = ("high", "normal", "low")
+
+
 def export_snapshot(data):
     def select_fields(row, fields):
         return {key: row[key] for key, kind in fields.items() if type(row.get(key)) is kind}
@@ -91,7 +94,8 @@ def export_snapshot(data):
             for row in data["messages"]
         ],
         "tasks": [
-            select_fields(row, {"id": str, "title": str, "due": str, "done": bool, "created": str})
+            {**select_fields(row, {"id": str, "title": str, "due": str, "done": bool, "created": str}),
+             **({"priority": row["priority"]} if row.get("priority") in TASK_PRIORITIES else {})}
             for row in data["tasks"]
         ],
     }
@@ -132,10 +136,12 @@ def validate_backup(backup):
             raise ValueError("Hay un mensaje inválido en la copia.")
     for task in tasks:
         if (not isinstance(task, dict) or not {"id", "title", "due", "done"} <= set(task) or
-                set(task) - {"id", "title", "due", "done", "created"} or
+                set(task) - {"id", "title", "due", "done", "created", "priority"} or
                 not text(task["id"], 120) or any(ord(c) < 32 for c in task["id"]) or task["id"] in ids or
                 not text(task["title"], 120) or type(task["done"]) is not bool):
             raise ValueError("Hay un pendiente inválido o repetido en la copia.")
+        if task.get("priority", "normal") not in TASK_PRIORITIES:
+            raise ValueError("Hay una prioridad inválida en los pendientes de la copia.")
         ids.add(task["id"])
         try:
             if task["due"] != "":
@@ -1053,13 +1059,24 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                         if task is None:
                             raise ValueError("No se encontró el pendiente.")
                         if route == "/api/tasks/edit":
+                            priority = inp.get("priority", task.get("priority", "normal"))
+                            if priority not in TASK_PRIORITIES:
+                                raise ValueError("Elige una prioridad alta, normal o baja.")
                             original = inp.get("original")
-                            if (not isinstance(original, dict) or set(original) != {"title", "due"}
-                                    or not all(isinstance(value, str) for value in original.values())):
-                                raise ValueError("Falta la versión original del título y la fecha.")
-                            if original != {"title": task["title"], "due": task.get("due", "")}:
-                                return self.output({"error": "El título o la fecha cambiaron en otra pestaña. Consulta la versión guardada."}, 409)
+                            if (not isinstance(original, dict)
+                                    or set(original) not in ({"title", "due"}, {"title", "due", "priority"})
+                                    or not all(isinstance(value, str) for value in original.values())
+                                    or original.get("priority", "normal") not in TASK_PRIORITIES
+                                    or ("priority" in inp and "priority" not in original)):
+                                raise ValueError("Falta una versión original válida del pendiente.")
+                            current = {"title": task["title"], "due": task.get("due", "")}
+                            if "priority" in original:
+                                current["priority"] = task.get("priority", "normal")
+                            if original != current:
+                                return self.output({"error": "El pendiente cambió en otra pestaña. Consulta la versión guardada."}, 409)
                             task.update(title=title.strip(), due=due)
+                            if priority != "normal" or "priority" in task:
+                                task["priority"] = priority
                         else:
                             task["done"] = not task["done"]
                     save(data)

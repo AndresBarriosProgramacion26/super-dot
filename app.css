@@ -87,3 +87,5 @@
 @media(max-width:360px){.history-search-controls{grid-template-columns:minmax(0,1fr)}}
 
 .task-details{flex:1;min-width:0}.task-overdue:not([hidden]){display:block;color:var(--ink);font-size:12px;font-weight:700}.task-overdue{margin-top:3px}#reminder-pages button[aria-disabled="true"]{opacity:.62;cursor:default}#reminder-pages button{margin-top:.3rem;margin-right:.3rem}
+
+.task-priority{display:block;color:var(--muted);font-size:12px}
