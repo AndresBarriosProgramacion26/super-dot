@@ -243,6 +243,81 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.state.read_bytes(), before)
         self.assertEqual(json.loads(before)["reminders"][0], {**delivered, "status": "cancelled"})
 
+    def test_recurring_pause_serializes_with_tick_and_survives_restart(self):
+        now = [datetime(2030, 1, 1, 13, tzinfo=timezone.utc)]
+        path = "/api/reminders"
+        schedule = {"frequency": "weekly", "zone": "America/Bogota", "anchor": "2030-01-01T09:00"}
+
+        def controlled_server():
+            app = create_server(0, self.state, {}, clock=lambda: now[0])
+            tick = app.service_actions
+            app.service_actions = lambda: None
+            self.serve(app)
+
+            def run_tick():
+                app.last_tick = float("-inf")
+                tick()
+
+            return app, run_tick
+
+        def rows():
+            return json.loads(self.state.read_bytes())["reminders"]
+
+        app, tick = controlled_server()
+        created = []
+        for title in ("Pausa primero", "Vencimiento primero"):
+            self.assertEqual(self.api(path, {"title": title, "schedule": schedule}, app=app)[0], 200)
+            created.append(rows()[-1])
+        ids = [{"id": job["id"]} for job in created]
+
+        now[0] = datetime(2030, 1, 1, 14, tzinfo=timezone.utc)
+        self.assertEqual(self.api(path + "/pause", ids[0], app=app)[0], 200)
+        tick()
+        self.assertEqual(self.api(path + "/pause", ids[1], app=app)[0], 200)
+        paused = [
+            {**created[0], "status": "paused"},
+            {**created[1], "status": "paused", "due": "2030-01-08T14:00:00Z",
+             "delivered_at": "2030-01-01T14:00:00Z", "last_scheduled_due": "2030-01-01T14:00:00Z"},
+        ]
+        self.assertEqual(rows(), paused)
+        app.shutdown()
+
+        now[0] = datetime(2030, 1, 22, 14, tzinfo=timezone.utc)
+        app, tick = controlled_server()
+        before = self.state.read_bytes()
+        tick()
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.api(path + "/resume", ids[1], app=app)[0], 200)
+        resumed = {**paused[1], "status": "scheduled", "due": "2030-01-29T14:00:00Z"}
+        tick()
+        self.assertEqual(rows(), [paused[0], resumed])
+        before = self.state.read_bytes()
+        self.assertEqual(self.api(path + "/resume", ids[1], app=app)[0], 400)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.api(path + "/cancel", ids[0], app=app)[0], 200)
+        self.assertEqual(rows()[0], {**paused[0], "status": "cancelled"})
+        self.assertEqual(self.api(path + "/resume", ids[0], app=app)[0], 400)
+        self.assertEqual(self.api(path, {"title": "Único", "due": "2030-02-01T14:00:00Z"}, app=app)[0], 200)
+        one = {"id": rows()[-1]["id"]}
+        before = self.state.read_bytes()
+        for action in ("/pause", "/resume"):
+            self.assertEqual(self.api(path + action, one, app=app)[0], 400)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_recurring_resume_skips_spring_gap_occurrence_at_equal_instant(self):
+        now = [datetime(2030, 3, 8, 12, tzinfo=timezone.utc)]
+        app = create_server(0, self.state, {}, clock=lambda: now[0])
+        app.service_actions = lambda: None
+        self.serve(app)
+        path = "/api/reminders"
+        schedule = {"frequency": "daily", "zone": "America/New_York", "anchor": "2030-03-09T02:30"}
+        job, = self.api(path, {"title": "Cambio de hora", "schedule": schedule}, app=app)[1]["reminders"]
+        self.assertEqual(self.api(path + "/pause", {"id": job["id"]}, app=app)[0], 200)
+        now[0] = datetime(2030, 3, 10, 7, 30, tzinfo=timezone.utc)
+        status, result = self.api(path + "/resume", {"id": job["id"]}, app=app)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["reminders"], [{**job, "due": "2030-03-11T06:30:00Z"}])
+
     def test_daily_recurrence_uses_wall_time_through_dst(self):
         from reminder_schedule import first_occurrence, next_occurrence
 
@@ -262,7 +337,12 @@ class AppTests(unittest.TestCase):
             {"provider": "gemini", "role": "assistant", "content": "Ensayo válido"}],
             "tasks": [{"id": "ensayo", "title": "Recuperar", "due": "2030-01-01T08:15:00Z", "done": True}]}
         current = {"provider": "demo", "messages": [], "tasks": [],
-                   "reminders": [{"id": "recordar", "title": "Mantener", "status": "cancelled", "due": "2030-01-01T12:00:00Z"}]}
+                   "reminders": [
+                       {"id": "recordar", "title": "Mantener", "status": "cancelled", "due": "2030-01-01T12:00:00Z"},
+                       {"id": "serie", "title": "Mantener pausa", "status": "paused", "due": "2030-01-02T14:00:00Z",
+                        "schedule": {"frequency": "daily", "zone": "America/Bogota", "anchor": "2030-01-01T09:00"},
+                        "last_scheduled_due": "2030-01-01T14:00:00Z", "delivered_at": "2030-01-01T14:00:00Z"},
+                   ]}
         self.state.write_text(json.dumps(current), encoding="utf-8")
         before = self.state.read_bytes()
         preview, apply = "/api/restore/preview", "/api/restore/apply"
