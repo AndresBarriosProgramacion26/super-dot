@@ -334,6 +334,37 @@ function showReminders(rows){
   reminderSummary.disabled=false;
   drawReminders();
 }
+function reminderHistory(reminder,local,open){
+  const details=document.createElement('details'), summary=document.createElement('summary');
+  details.className='reminder-history';
+  details.open=open;
+  summary.id='reminder-history-'+reminder.id;
+  summary.textContent='Historial de avisos';
+  summary.setAttribute('aria-label','Historial de avisos de '+reminder.title);
+  details.append(summary);
+  const receipts=reminder.receipts??(
+    [reminder.last_scheduled_due,reminder.delivered_at].every(value=>Number.isFinite(Date.parse(value)))
+      ?[{scheduled_due:reminder.last_scheduled_due,delivered_at:reminder.delivered_at}]:[]);
+  if(!receipts.length){
+    const empty=document.createElement('p');
+    empty.textContent='Todavía no hay avisos registrados.';
+    details.append(empty);
+    return details;
+  }
+  const list=document.createElement('ol');
+  for(const receipt of receipts.slice().reverse()){
+    const item=document.createElement('li');
+    const scheduled=document.createElement('time'), delivered=document.createElement('time');
+    scheduled.dateTime=receipt.scheduled_due;
+    scheduled.textContent=local(receipt.scheduled_due);
+    delivered.dateTime=receipt.delivered_at;
+    delivered.textContent=local(receipt.delivered_at);
+    item.append('Programado: ',scheduled,' · Registrado: ',delivered);
+    list.append(item);
+  }
+  details.append(list);
+  return details;
+}
 function drawReminders(){
   const rows=reminderRows, filter=reminderFilter.value;
   const query=reminderSearch.value.trim().normalize('NFC').toLocaleLowerCase('es-CO');
@@ -342,6 +373,7 @@ function drawReminders(){
   const signature=JSON.stringify([rows,filter,query,reminderPage]);
   if(signature===reminderSnapshot)return;
   const list=$('reminder-list'), entries=[];
+  const openHistory=new Set(Array.from(list.querySelectorAll('.reminder-history[open] > summary'),summary=>summary.id));
   const scheduled=rows.filter(r=>r.status==='scheduled').sort((a,b)=>new Date(a.due)-new Date(b.due));
   const paused=rows.filter(r=>r.status==='paused');
   const finished=rows.filter(r=>r.status!=='scheduled'&&r.status!=='paused').reverse();
@@ -399,6 +431,7 @@ function drawReminders(){
       button.onclick=()=>mutateReminder('/api/reminders/cancel',{id:r.id},'Recordatorio cancelado.');
       li.append(button);
     }
+    if(r.schedule)li.append(reminderHistory(r,local,openHistory.has('reminder-history-'+r.id)));
     entries.push(li);
   }
   const focused=list.contains(document.activeElement)?document.activeElement:null;

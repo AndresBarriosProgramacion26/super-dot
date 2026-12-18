@@ -253,7 +253,8 @@ class AppTests(unittest.TestCase):
                 list(pool.map(lambda _: recovered.service_actions(), range(2)))
             saved = json.loads(self.state.read_bytes())["reminders"][0]
             self.assertEqual(saved, {**job, "last_scheduled_due": job["due"],
-                                     "delivered_at": "2030-01-20T15:00:00Z", "due": "2030-01-22T14:00:00Z"})
+                                     "delivered_at": "2030-01-20T15:00:00Z", "due": "2030-01-22T14:00:00Z",
+                                     "receipts": [{"scheduled_due": job["due"], "delivered_at": "2030-01-20T15:00:00Z"}]})
         before = (self.state.read_bytes(), self.state.stat().st_mtime_ns)
         with make_server() as restarted:
             restarted.service_actions()
@@ -309,7 +310,8 @@ class AppTests(unittest.TestCase):
         paused = [
             {**created[0], "status": "paused"},
             {**created[1], "status": "paused", "due": "2030-01-08T14:00:00Z",
-             "delivered_at": "2030-01-01T14:00:00Z", "last_scheduled_due": "2030-01-01T14:00:00Z"},
+             "delivered_at": "2030-01-01T14:00:00Z", "last_scheduled_due": "2030-01-01T14:00:00Z",
+             "receipts": [{"scheduled_due": "2030-01-01T14:00:00Z", "delivered_at": "2030-01-01T14:00:00Z"}]},
         ]
         self.assertEqual(rows(), paused)
         app.shutdown()
@@ -350,6 +352,42 @@ class AppTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["reminders"], [{**job, "due": "2030-03-11T06:30:00Z"}])
 
+    def test_reminder_receipt_history_retains_ten_across_dst_and_restart(self):
+        now = [datetime(2030, 3, 9, 7, 30, tzinfo=timezone.utc)]
+        legacy = {"scheduled_due": "2030-03-08T07:30:00Z", "delivered_at": "2030-03-08T08:00:00Z"}
+        first_due = "2030-03-09T07:30:00Z"
+        job = {"id": "series", "title": "Historial ficticio", "status": "scheduled", "due": first_due,
+               "schedule": {"frequency": "daily", "zone": "America/New_York", "anchor": "2030-03-08T02:30"},
+               "last_scheduled_due": legacy["scheduled_due"], "delivered_at": legacy["delivered_at"]}
+        self.state.write_text(json.dumps({"provider": "demo", "messages": [], "tasks": [], "reminders": [job]}),
+                              encoding="utf-8")
+
+        def read():
+            return json.loads(self.state.read_bytes())["reminders"][0]
+
+        expected = [legacy, {"scheduled_due": first_due, "delivered_at": first_due}]
+        with create_server(0, self.state, {}, clock=lambda: now[0]) as app:
+            app.service_actions()
+            self.assertEqual(read()["receipts"], expected)
+            self.assertEqual(read()["due"], "2030-03-10T07:30:00Z")
+            for day, hour in [(10, 7)] + [(day, 6) for day in range(14, 23)]:
+                now[0] = datetime(2030, 3, day, hour, 30, tzinfo=timezone.utc)
+                scheduled = read()["due"]
+                app.last_tick = float("-inf")
+                app.service_actions()
+                expected.append({"scheduled_due": scheduled, "delivered_at": now[0].isoformat().replace("+00:00", "Z")})
+                saved = read()
+                self.assertEqual(saved["receipts"], expected[-10:])
+                self.assertEqual(saved["last_scheduled_due"], scheduled)
+                self.assertEqual(saved["due"], f"2030-03-{day + 1:02d}T06:30:00Z")
+            self.assertEqual(expected[3], {"scheduled_due": "2030-03-11T06:30:00Z",
+                                           "delivered_at": "2030-03-14T06:30:00Z"})
+            self.assertNotIn("2030-03-12T06:30:00Z", [receipt["scheduled_due"] for receipt in saved["receipts"]])
+        before = self.state.read_bytes()
+        with create_server(0, self.state, {}, clock=lambda: now[0]) as restarted:
+            restarted.service_actions()
+        self.assertEqual(self.state.read_bytes(), before)
+
     def test_daily_recurrence_uses_wall_time_through_dst(self):
         from reminder_schedule import first_occurrence, next_occurrence
 
@@ -373,7 +411,8 @@ class AppTests(unittest.TestCase):
                        {"id": "recordar", "title": "Mantener", "status": "cancelled", "due": "2030-01-01T12:00:00Z"},
                        {"id": "serie", "title": "Mantener pausa", "status": "paused", "due": "2030-01-02T14:00:00Z",
                         "schedule": {"frequency": "daily", "zone": "America/Bogota", "anchor": "2030-01-01T09:00"},
-                        "last_scheduled_due": "2030-01-01T14:00:00Z", "delivered_at": "2030-01-01T14:00:00Z"},
+                        "last_scheduled_due": "2030-01-01T14:00:00Z", "delivered_at": "2030-01-01T14:00:00Z",
+                        "receipts": [{"scheduled_due": "2030-01-01T14:00:00Z", "delivered_at": "2030-01-01T14:00:00Z"}]},
                    ]}
         self.state.write_text(json.dumps(current), encoding="utf-8")
         before = self.state.read_bytes()
