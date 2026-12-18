@@ -27,7 +27,7 @@ Las claves deben quedarse en el entorno del servidor. No las pongas en el códig
 
 ## Filtrar pendientes
 
-En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El contador sigue indicando cuántos pendientes abiertos hay en total. Si no hay coincidencias, selecciona **Ver todos** para quitar el filtro. El filtro cambia solo la vista.
+En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El contador sigue indicando cuántos pendientes abiertos hay en total. Combina el estado con **Periodo de los pendientes → Próximos 7 días** para ver desde hoy hasta seis días después, según la hora local del navegador. Esta vista no muestra pendientes sin fecha. Si no hay coincidencias, selecciona **Ver todos** para quitar ambos filtros. Los filtros no cambian los datos ni la copia descargable.
 
 ## Editar un pendiente
 

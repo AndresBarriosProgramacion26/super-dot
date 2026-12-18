@@ -17,6 +17,8 @@
 <section class="card tasks"><div class="cardhead"><div><p class="eyebrow">02 / SEGUIMIENTO</p><h2>Mis pendientes</h2></div><span id="count" class="pill">0 abiertas</span></div>
 <form id="tasks"><label for="title">Nuevo pendiente</label><input id="title" maxlength="120" placeholder="Ej. Probar la demo en Kali" required><label for="due">Fecha y hora (opcional)</label><input id="due" type="datetime-local"><button id="add" disabled>Añadir pendiente</button></form><p class="status" id="task-status" role="status"></p><label for="task-filter">Estado de los pendientes</label>
 <select id="task-filter" disabled><option value="all">Todos</option><option value="open">Abiertos</option><option value="done">Completados</option></select>
+<label for="task-period">Periodo de los pendientes</label>
+<select id="task-period" disabled><option value="all">Cualquier fecha</option><option value="week">Próximos 7 días</option></select>
 <p id="task-empty" class="status" role="status"></p><button type="button" id="task-show-all" hidden>Ver todos</button>
 <ul id="task-list" class="task-list"></ul></section></div>
 <dialog id="editor" class="card" aria-labelledby="edit-heading">
