@@ -128,6 +128,24 @@
   <p id="guide-help">Reutilizar carga el formulario, pero no llama a GitHub hasta que confirmes la consulta.</p>
   <p id="guide-status" class="status" role="status"></p>
   <ul id="guide-list"></ul>
+  <details id="skill-preview">
+    <summary>Previsualizar una guía SKILL.md</summary>
+    <p id="skill-preview-help">Solo vista previa. Elige un archivo UTF-8 de hasta 64 KiB o pega el texto. Evita incluir claves o datos privados.</p>
+    <label for="skill-file">Archivo local SKILL.md</label>
+    <input id="skill-file" type="file" accept=".md,text/markdown,text/plain" aria-describedby="skill-preview-help">
+    <form id="skill-preview-form" aria-describedby="skill-preview-help">
+      <label for="skill-text">Texto de la guía</label>
+      <textarea id="skill-text" rows="5" required></textarea>
+      <button type="submit">Previsualizar texto</button>
+    </form>
+    <p id="skill-preview-status" class="status" role="status"></p>
+    <div id="skill-preview-result" hidden>
+      <h3 id="skill-preview-name"></h3>
+      <p id="skill-preview-description"></p>
+      <h4>Instrucciones</h4>
+      <pre id="skill-preview-body"></pre>
+    </div>
+  </details>
 </section>
 <section class="card" id="browser-demo" aria-labelledby="browser-demo-heading">
   <h2 id="browser-demo-heading">Pestañas aisladas de Chromium</h2>

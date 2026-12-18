@@ -625,6 +625,49 @@ def check_task_conflict(browser, url, state_path, watch_page):
         print(f"Task conflict: two tabs, keyboard, no write on 409 and safe retry at {width}px")
 
 
+def check_skill_preview(browser, url, state_path, watch_page):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    watch_page(page)
+    posts = []
+    page.on("request", lambda request: posts.append(request.url) if request.method == "POST" else None)
+    try:
+        page.goto(url)
+        before = state_path.read_bytes()
+        page.locator("#skill-preview summary").press("Enter")
+        form = page.get_by_label("Texto de la guía")
+        submit = page.get_by_role("button", name="Previsualizar texto")
+        status = page.locator("#skill-preview-status")
+        result = page.locator("#skill-preview-result")
+        body = '<b>Contenido literal</b>\n[Referencia](https://example.invalid/guia)'
+        guide = "---\nname: Guía de ejemplo\ndescription: 'Descripción ficticia'\nmetadata:\n  demo: true\n---\n" + body
+        form.fill(guide)
+        submit.press("Enter")
+        expect(result.get_by_role("heading", name="Guía de ejemplo")).to_be_visible()
+        expect(result.get_by_text("Descripción ficticia")).to_be_visible()
+        assert page.locator("#skill-preview-body").text_content() == body
+        expect(result.locator("b, a")).to_have_count(0)
+        form.fill(guide.replace("metadata:", "name: duplicado"))
+        submit.press("Enter")
+        expect(status).to_contain_text("repetidos")
+        expect(result).to_be_hidden()
+        form.fill(guide + "é" * 32768)
+        submit.press("Enter")
+        expect(status).to_contain_text("64 KiB")
+        file = page.get_by_label("Archivo local SKILL.md")
+        file.set_input_files({"name": "SKILL.md", "mimeType": "text/markdown", "buffer": b"x" * 65537})
+        expect(status).to_contain_text("64 KiB")
+        file.set_input_files({"name": "SKILL.md", "mimeType": "text/markdown", "buffer": b"\xff"})
+        expect(status).to_contain_text("UTF-8")
+        file.set_input_files({"name": "SKILL.md", "mimeType": "text/markdown", "buffer": guide.encode("utf-8")})
+        expect(status).to_contain_text("Solo vista previa")
+        expect(result).to_be_visible()
+        assert not posts and state_path.read_bytes() == before
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        print("SKILL.md: pegado, archivo UTF-8, límites, texto literal y vista previa sin escrituras")
+    finally:
+        page.close()
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -1313,6 +1356,7 @@ def main():
                     other.route("**/*", local_only)
 
                 check_restore(browser, url, state_path, watch_page)
+                check_skill_preview(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
                 check_task_conflict(browser, url, state_path, watch_page)
                 check_public_search(browser, url, watch_page)

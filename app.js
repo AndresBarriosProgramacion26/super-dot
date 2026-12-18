@@ -606,6 +606,81 @@ $('github-form').addEventListener('submit',async event=>{
   }catch(e){if(githubRepo.value.trim()===repository)inform('github-status',e.message,true)}
   finally{submit.disabled=false}
 });
+const skillPreviewLimit=64*1024;
+function parseSkillPreview(source){
+  if(source.length>skillPreviewLimit||new TextEncoder().encode(source).length>skillPreviewLimit){
+    throw Error('La guía supera el límite de 64 KiB.');
+  }
+  if(!source.isWellFormed()||source.includes('\0'))throw Error('Usa texto UTF-8 válido.');
+  const lines=source.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n');
+  const end=lines.indexOf('---',1);
+  if(lines[0]!=='---'||end<2)throw Error('Se requiere un encabezado entre dos líneas ---.');
+  const fields=new Map();
+  let previous;
+  for(const line of lines.slice(1,end)){
+    if(!line.trim()||line.trimStart().startsWith('#'))continue;
+    if(/^ +\S/.test(line)&&previous&&previous!=='name'&&previous!=='description')continue;
+    const field=/^([a-z][a-z0-9-]*):(?:[ \t]+(.*)|$)/.exec(line);
+    if(!field||fields.has(field[1]))throw Error('El encabezado contiene campos inválidos o repetidos.');
+    previous=field[1];
+    fields.set(previous,(field[2]||'').trim());
+  }
+  function scalar(key){
+    const raw=fields.get(key)||'';
+    if(/^'(?:[^']|'')*'$/.test(raw))return raw.slice(1,-1).replace(/''/g,"'");
+    if(raw.startsWith('"')){
+      try{return JSON.parse(raw)}catch{throw Error('Hay un valor entre comillas inválido.')}
+    }
+    if(/^[\[\]{},&*!|>'"%@#]/.test(raw)||/:\s/.test(raw)){
+      throw Error('Usa nombre y descripción de una sola línea.');
+    }
+    return raw.replace(/[ \t]+#.*$/,'');
+  }
+  const name=scalar('name'), description=scalar('description');
+  if(!name.trim()||name.length>64||/[\x00-\x1f\x7f]/.test(name)){
+    throw Error('El nombre debe tener de 1 a 64 caracteres en una línea.');
+  }
+  if(!description.trim()||description.length>1024||/[\x00-\x1f\x7f]/.test(description)){
+    throw Error('La descripción debe tener de 1 a 1024 caracteres en una línea.');
+  }
+  const body=lines.slice(end+1).join('\n');
+  if(!body.trim())throw Error('La guía debe incluir instrucciones.');
+  return {name,description,body};
+}
+let skillPreviewRequest=0;
+const skillFile=$('skill-file'), skillText=$('skill-text');
+async function showSkillPreview(read){
+  const request=++skillPreviewRequest;
+  const result=$('skill-preview-result');
+  result.hidden=true;
+  inform('skill-preview-status','');
+  try{
+    const {name,description,body}=parseSkillPreview(await read());
+    if(request!==skillPreviewRequest)return;
+    $('skill-preview-name').textContent=name;
+    $('skill-preview-description').textContent=description;
+    $('skill-preview-body').textContent=body;
+    result.hidden=false;
+    inform('skill-preview-status','Solo vista previa. Guía lista para revisar.');
+  }catch(error){
+    if(request===skillPreviewRequest)inform('skill-preview-status',error.message,true);
+  }
+}
+skillFile.addEventListener('change',()=>{
+  const file=skillFile.files[0];
+  if(!file)return;
+  skillFile.value='';
+  showSkillPreview(async()=>{
+    if(file.size>skillPreviewLimit)throw Error('La guía supera el límite de 64 KiB.');
+    try{return new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}
+    catch{throw Error('No se pudo leer el archivo como UTF-8.')}
+  });
+});
+$('skill-preview-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  showSkillPreview(()=>skillText.value);
+});
+
 const guideEditor=$('guide-editor'), guideRepo=$('guide-repository');
 const guideEditorFields=$('guide-editor-fields'), guideEditorStatus='guide-editor-status';
 const guideVerify=$('guide-verify');
