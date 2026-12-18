@@ -625,6 +625,46 @@ def check_task_conflict(browser, url, state_path, watch_page):
         print(f"Task conflict: two tabs, keyboard, no write on 409 and safe retry at {width}px")
 
 
+def check_included_skill_guide(browser, url, state_path, watch_page):
+    for width in (390, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        watch_page(page)
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        try:
+            page.goto(url, wait_until="networkidle")
+            before = state_path.read_bytes()
+            initial_requests = requests[:]
+            page.locator("#skill-preview > summary").press("Enter")
+            draft = page.get_by_label("Texto de la guía")
+            guide_text = "---\nname: borrador\ndescription: Ejemplo local\n---\nTexto ficticio"
+            draft.fill(guide_text)
+            page.get_by_role("button", name="Previsualizar texto").press("Enter")
+            expect(page.locator("#skill-preview-body")).to_have_text("Texto ficticio")
+            draft.fill(guide_text + " aún por revisar")
+            status = page.locator("#skill-preview-status")
+            preview_status = status.inner_text()
+            included = page.locator("#skill-verification-guide")
+            toggle = included.locator("summary")
+            toggle.press("Enter")
+            expect(toggle).to_be_focused()
+            expect(included.locator("ol li")).to_have_count(4)
+            expect(included.locator("ol")).to_be_visible()
+            expect(included).to_contain_text("Abrirla no realiza comprobaciones")
+            expect(included.locator("a, button, form")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            toggle.press("Space")
+            expect(included.locator("ol")).to_be_hidden()
+            expect(toggle).to_be_focused()
+            expect(draft).to_have_value(guide_text + " aún por revisar")
+            expect(page.locator("#skill-preview-body")).to_have_text("Texto ficticio")
+            expect(status).to_have_text(preview_status)
+            assert requests == initial_requests and state_path.read_bytes() == before
+            print(f"Guía incluida: teclado, borrador y vista previa intactos, sin solicitudes a {width}px")
+        finally:
+            page.close()
+
+
 def check_skill_preview(browser, url, state_path, watch_page):
     page = browser.new_page(viewport={"width": 390, "height": 844})
     watch_page(page)
@@ -633,7 +673,7 @@ def check_skill_preview(browser, url, state_path, watch_page):
     try:
         page.goto(url)
         before = state_path.read_bytes()
-        page.locator("#skill-preview summary").press("Enter")
+        page.locator("#skill-preview > summary").press("Enter")
         form = page.get_by_label("Texto de la guía")
         submit = page.get_by_role("button", name="Previsualizar texto")
         status = page.locator("#skill-preview-status")
@@ -1357,6 +1397,7 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_skill_preview(browser, url, state_path, watch_page)
+                check_included_skill_guide(browser, url, state_path, watch_page)
                 check_tools(browser, url, tool_calls, watch_page)
                 check_task_conflict(browser, url, state_path, watch_page)
                 check_public_search(browser, url, watch_page)
