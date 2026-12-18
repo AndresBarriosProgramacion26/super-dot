@@ -60,7 +60,7 @@ def check_reminders(page, state_path, now):
         when.fill(f"2030-01-01T07:0{number}")
         page.get_by_role("button", name="Programar recordatorio").press("Enter")
         expect(page.locator("#reminder-status")).to_have_text("Recordatorio programado.")
-        row = page.locator("#reminder-list li").filter(has_text=note)
+        row = page.locator("#reminder-list > li").filter(has_text=note)
         expect(row).to_contain_text("Programado")
         expect(row.locator("b")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
@@ -96,9 +96,14 @@ def check_recurring_reminders(page, state_path, now):
         page.get_by_label("Fecha y hora local").fill(anchor)
         page.get_by_role("button", name="Programar recordatorio").press("Enter")
         expect(page.locator("#reminder-status")).to_have_text("Recordatorio programado.")
-        row = page.locator("#reminder-list li").filter(has_text=title)
+        row = page.locator("#reminder-list > li").filter(has_text=title)
         expect(row).to_contain_text(mode + " (America/Bogota)")
         expect(row).to_contain_text("Próximo aviso")
+        summary = row.locator("summary")
+        expect(summary).to_have_accessible_name("Historial de avisos de "+title)
+        summary.press("Enter")
+        expect(summary).to_be_focused()
+        expect(row.get_by_text("Todavía no hay avisos registrados.")).to_be_visible()
         now[0] = datetime(2030, 1, 10 + number, 14, tzinfo=timezone.utc)
         expect(row).to_contain_text("Registrado:", timeout=8500)
         expect(row).to_contain_text("Último aviso programado:")
@@ -107,6 +112,14 @@ def check_recurring_reminders(page, state_path, now):
         assert job["due"] == f"2030-01-{next_day:02d}T14:00:00Z"
         assert job["last_scheduled_due"] == f"2030-01-{10 + number:02d}T14:00:00Z"
         assert job["schedule"] == {"frequency": frequency, "zone": "America/Bogota", "anchor": anchor}
+        expect(summary).to_be_focused()
+        receipt = row.locator(".reminder-history li")
+        expect(receipt).to_be_visible()
+        expect(receipt.locator("time").first).to_have_attribute("datetime", job["last_scheduled_due"])
+        expect(receipt.locator("time").last).to_have_attribute("datetime", job["delivered_at"])
+        summary.press("Space")
+        expect(receipt).to_be_hidden()
+        expect(summary).to_be_focused()
         pause = page.get_by_role("button", name="Pausar recordatorio "+title)
         resume = page.get_by_role("button", name="Reanudar recordatorio "+title)
         pause.press("Enter")
@@ -126,12 +139,23 @@ def check_recurring_reminders(page, state_path, now):
         assert resumed == {**job, "due": (now[0] + step).isoformat().replace("+00:00", "Z")}
         page.get_by_role("button", name="Cancelar recordatorio "+title).press("Enter")
         expect(row).to_contain_text("Cancelado")
+        summary.press("Enter")
+        expect(receipt).to_have_count(1)
+        expect(receipt).to_be_visible()
+        # Simulate a local record written by the previous version.
+        stored = json.loads(state_path.read_bytes())
+        next(item for item in stored["reminders"] if item["id"] == job["id"]).pop("receipts")
+        state_path.write_text(json.dumps(stored), encoding="utf-8")
+        page.reload()
+        summary.press("Enter")
+        expect(receipt).to_have_count(1)
+        expect(receipt.locator("time").first).to_have_attribute("datetime", job["last_scheduled_due"])
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        print(f"Recurring reminders: {mode}, Bogota, receipt, pause, resume and keyboard focus at {width}px")
+        print(f"Recurring reminders: {mode}, history, legacy receipt, pause/resume and keyboard at {width}px")
 
 
 def check_reminder_filters(page, state_path):
-    rows = page.locator("#reminder-list li")
+    rows = page.locator("#reminder-list > li")
     filter_control = page.get_by_label("Estado de recordatorios", exact=True)
     search = page.get_by_label("Buscar recordatorio", exact=True)
     result = page.locator("#reminder-match-count")
@@ -1089,7 +1113,7 @@ def check_reminder_pages_and_overdue_tasks(browser):
                     expect(page.locator("#task-task2")).to_have_accessible_description("Vencido")
                     expect(page.locator("#task-task4")).not_to_have_accessible_description("Vencido")
 
-                    rows = page.locator("#reminder-list li strong")
+                    rows = page.locator("#reminder-list > li strong")
                     previous = page.get_by_role("button", name="Recordatorios anteriores")
                     following = page.get_by_role("button", name="Recordatorios siguientes")
                     reminder_range = page.locator("#reminder-page-range")

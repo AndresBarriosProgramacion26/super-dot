@@ -54,6 +54,11 @@ calendario de la serie y omitiendo los avisos vencidos durante la pausa.
 Si coincide con un vencimiento, se conserva el recibo si el programador ya lo
 guardó. Si la pausa se guarda primero, ese vencimiento no genera recibo.
 
+Abre **Historial de avisos** en una serie para ver hasta diez recibos, del más
+reciente al más antiguo, con la hora planificada y la hora de registro. Los
+avisos omitidos no generan recibos. El estado anterior solo muestra el último
+recibo que conservaba. El historial queda en el archivo local de estado.
+
 Al recuperar un aviso vencido, Super Dot calcula el siguiente vencimiento futuro
 sin reproducir los avisos omitidos. El recibo distingue la fecha programada del
 último aviso, la hora en que se registró y la próxima fecha. Se guardan juntas en

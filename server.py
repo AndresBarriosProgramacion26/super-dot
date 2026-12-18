@@ -107,6 +107,22 @@ def utc_instant(value):
     return datetime.fromisoformat(value[:-1] + "+00:00")
 
 
+REMINDER_RECEIPT_LIMIT = 10
+
+
+def reminder_receipts(job):
+    if "receipts" in job:
+        return job["receipts"]
+    # Old state only retained the last observed pair; the current due is unrelated.
+    scheduled, delivered = job.get("last_scheduled_due"), job.get("delivered_at")
+    try:
+        utc_instant(scheduled)
+        utc_instant(delivered)
+    except ValueError:
+        return []
+    return [{"scheduled_due": scheduled, "delivered_at": delivered}]
+
+
 RESTORE_REQUEST_LIMIT = 16 * 1024 * 1024 + 1024
 RESTORE_ROUTES = {"/api/restore/preview", "/api/restore/apply"}
 
@@ -769,14 +785,17 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                             continue
                         due = utc_instant(job["due"])
                         if due <= now:
-                            job["delivered_at"] = now.isoformat().replace("+00:00", "Z")
+                            delivered_at = now.isoformat().replace("+00:00", "Z")
                             if "schedule" in job:
+                                receipt = {"scheduled_due": job["due"], "delivered_at": delivered_at}
+                                job["receipts"] = (reminder_receipts(job) + [receipt])[-REMINDER_RECEIPT_LIMIT:]
                                 job["last_scheduled_due"] = job["due"]
                                 due = next_occurrence(job["schedule"], now)
                                 job["due"] = due.isoformat().replace("+00:00", "Z")
                                 future.append(due)
                             else:
                                 job["status"] = "delivered"
+                            job["delivered_at"] = delivered_at
                             changed = True
                         else:
                             future.append(due)
