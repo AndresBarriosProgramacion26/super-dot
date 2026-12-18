@@ -33,6 +33,8 @@ En **Mis pendientes**, selecciona **Todos**, **Abiertos** o **Completados**. El 
 
 En **Mis pendientes**, elige **Editar** junto a la tarea. Puedes cambiar el título o la fecha y hora, o usar **Quitar fecha**. **Guardar** conserva el estado de completado; **Cancelar** o **Esc** dejan el pendiente como estaba. Los cambios quedan en el mismo archivo local.
 
+En **Editar** también puedes elegir prioridad alta, normal o baja. Los pendientes anteriores tienen prioridad normal. **Por prioridad** ordena los resultados de la búsqueda y los filtros sin cambiar el orden original entre empates. Las copias JSON guardan las prioridades explícitas y admiten copias anteriores que no las incluyen.
+
 ## Programar un recordatorio local
 
 Usa **Descargar resumen de recordatorios** para guardar un JSON con los cuatro conteos, incluso los ceros. Resume toda la lista, no solo lo filtrado, y no contiene títulos, fechas, identificadores ni datos de cuenta.

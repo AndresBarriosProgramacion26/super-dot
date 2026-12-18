@@ -128,6 +128,38 @@ class AppTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(result["tasks"][0], {**task, "title": "Borrador", "due": saved["due"], "done": True})
 
+    def test_task_priority_conflict_validation_and_backup_compatibility(self):
+        due = "2030-04-02T14:30:00.000Z"
+        old = {"id": "old", "title": "Ensayo", "due": due, "done": True, "created": due}
+        legacy = {"schema_version": 1, "messages": [], "tasks": [old]}
+        _, preview = self.api("/api/restore/preview", {"backup": legacy})
+        self.assertEqual(self.api("/api/restore/apply", {"backup": legacy, "revision": preview["revision"]})[0], 200)
+        path = "/api/tasks/edit"
+        edit = {"id": "old", "title": "Ensayo", "due": due}
+        original = {"title": "Ensayo", "due": due, "priority": "normal"}
+        before = self.state.read_bytes()
+        for value in (None, [], "urgent", 1, True):
+            self.assertEqual(self.api(path, {**edit, "original": original, "priority": value})[0], 400)
+        self.assertEqual(self.api(path, {**edit, "original": {"title": "Ensayo", "due": due}, "priority": "high"})[0], 400)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.api(path, {**edit, "original": original, "priority": "high"})[1]["tasks"],
+                         [{**old, "priority": "high"}])
+        before = self.state.read_bytes()
+        self.assertEqual(self.api(path, {**edit, "original": original, "priority": "low"})[0], 409)
+        self.assertEqual(self.state.read_bytes(), before)
+        # An older edit client can still save title/date and cannot overwrite priority.
+        previous_fields = {"title": "Ensayo", "due": due}
+        expected = {**old, "title": "Editado", "priority": "high"}
+        self.assertEqual(self.api(path, {**edit, "title": "Editado", "original": previous_fields})[1]["tasks"],
+                         [expected])
+        exported = self.api("/api/export")[1]
+        self.assertEqual(exported, {**legacy, "tasks": [expected]})
+        invalid = {**legacy, "tasks": [{**expected, "priority": "urgent"}]}
+        self.assertEqual(self.api("/api/restore/preview", {"backup": invalid})[0], 400)
+        _, preview = self.api("/api/restore/preview", {"backup": exported})
+        self.assertEqual(self.api("/api/restore/apply", {"backup": exported, "revision": preview["revision"]})[1]["tasks"],
+                         [expected])
+
     def test_two_simultaneous_task_edits_accept_only_one(self):
         path = "/api/tasks/edit"
         task = self.api("/api/tasks", {"title": "Ensayo"})[1]["tasks"][0]

@@ -22,6 +22,8 @@
 <label for="task-search">Buscar pendiente por título</label>
 <input id="task-search" type="search" maxlength="120" autocomplete="off" aria-controls="task-list" disabled>
 <button id="task-clear-search" type="button" disabled>Borrar búsqueda de pendientes</button>
+<label for="task-order">Orden de los pendientes</label>
+<select id="task-order" disabled><option value="original">Orden original</option><option value="priority">Por prioridad</option></select>
 <p id="task-empty" class="status" role="status"></p><button type="button" id="task-show-all" hidden>Ver todos</button>
 <ul id="task-list" class="task-list"></ul></section></div>
 <dialog id="editor" class="card" aria-labelledby="edit-heading">
@@ -32,6 +34,8 @@
     <label for="edit-due">Fecha y hora (opcional)</label>
     <input id="edit-due" type="datetime-local" step="any">
     <button type="button" id="clear-date">Quitar fecha</button>
+    <label for="edit-priority">Prioridad</label>
+    <select id="edit-priority"><option value="high">Alta</option><option value="normal">Normal</option><option value="low">Baja</option></select>
     <button type="submit" id="save-edit">Guardar</button>
     <button type="button" id="cancel-edit">Cancelar</button>
     <section id="edit-conflict" aria-labelledby="edit-conflict-heading" hidden>
@@ -39,7 +43,7 @@
       <button id="edit-review" type="button">Consultar versión guardada</button>
       <div id="edit-comparison" hidden>
         <p id="edit-saved-version" tabindex="-1"></p>
-        <p>Al reintentar, se guardarán el título y la fecha de tu borrador sobre la versión mostrada.</p>
+        <p>Al reintentar, se guardarán el título, la fecha y la prioridad de tu borrador sobre la versión mostrada.</p>
         <button id="edit-retry" type="button">Reintentar con mi borrador</button>
       </div>
     </section>

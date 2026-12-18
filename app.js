@@ -55,12 +55,15 @@ historySearch.addEventListener('keydown',event=>{
 });
 historyClear.addEventListener('click',clearHistorySearch);
 const editor=$('editor'), editTitle=$('edit-title'), editDue=$('edit-due');
+const editPriority=$('edit-priority');
+const taskPriorities={high:'Alta',normal:'Normal',low:'Baja'};
+const priorityOrder=['high','normal','low'];
 const editForm=$('edit-form'), editSave=$('save-edit'), editRetry=$('edit-retry');
 const editReview=$('edit-review'), editConflict=$('edit-conflict');
 let originalDue='', originalLocalDue='', editingBase=null, reviewedBase=null, editBusy=false;
 
 function taskFields(task){
-  return {title:task.title,due:task.due??''};
+  return {title:task.title,due:task.due??'',priority:task.priority??'normal'};
 }
 function setEditBusy(busy){
   editBusy=busy;
@@ -80,6 +83,7 @@ function openEditor(task){
   hideEditConflict();
   setEditBusy(false);
   editTitle.value=task.title;
+  editPriority.value=editingBase.priority;
   editDue.value='';
   if(task.due){
     const date=new Date(task.due);
@@ -112,7 +116,7 @@ editReview.onclick=async()=>{
     if(!saved)throw Error('El pendiente ya no está guardado.');
     reviewedBase=taskFields(saved);
     const date=saved.due?new Date(saved.due).toLocaleString('es-CO'):'Sin fecha';
-    $('edit-saved-version').textContent='Versión guardada · '+saved.title+' · '+date;
+    $('edit-saved-version').textContent='Versión guardada · '+saved.title+' · '+date+' · Prioridad '+taskPriorities[reviewedBase.priority];
     $('edit-comparison').hidden=false;
     inform('edit-status','Revisa la versión guardada. Tu borrador sigue en los campos.');
     $('edit-saved-version').focus();
@@ -147,7 +151,7 @@ async function saveEditedTask(base){
   inform('edit-status','');
   setEditBusy(true);
   let failure;
-  const saved=await taskRequest('/api/tasks/edit',{id,title,due,original:base},error=>{failure=error});
+  const saved=await taskRequest('/api/tasks/edit',{id,title,due,priority:editPriority.value,original:base},error=>{failure=error});
   if(saved)editor.close();
   else if(failure?.status===409){
     hideEditConflict();
@@ -176,6 +180,10 @@ function renderTasks(){
     const date=task.due?new Date(task.due).getTime():NaN;
     return date>=start&&date<end;
   });
+  if($('task-order').value==='priority'){
+    const rank=task=>priorityOrder.indexOf(taskFields(task).priority);
+    visible.sort((a,b)=>rank(a)-rank(b));
+  }
   const noMatches=state.tasks.length>0&&visible.length===0;
   inform('task-empty',state.tasks.length===0?'Añade tu primer pendiente.':noMatches?(week?'No hay pendientes para estos filtros en los próximos 7 días.':(query?'No hay pendientes para esta búsqueda.':'No hay pendientes con este estado.')):'');
   $('task-show-all').hidden=!noMatches;
@@ -203,6 +211,12 @@ function renderTasks(){
     const details=document.createElement('div');
     details.className='task-details';
     details.append(label);
+    if(task.priority&&task.priority!=='normal'){
+      const priority=document.createElement('span');
+      priority.className='task-priority';
+      priority.textContent='Prioridad '+taskPriorities[task.priority];
+      details.append(priority);
+    }
     const timestamp=task.due?new Date(task.due).getTime():NaN;
     if(!task.done&&Number.isFinite(timestamp)){
       const badge=document.createElement('span');
@@ -231,6 +245,7 @@ window.addEventListener('focus',markOverdueTasks);
 setInterval(markOverdueTasks,30000);
 $('task-filter').addEventListener('change',renderTasks);
 $('task-period').addEventListener('change',renderTasks);
+$('task-order').addEventListener('change',renderTasks);
 taskSearch.addEventListener('input',renderTasks);
 function clearTaskSearch(){
   taskSearch.value='';
@@ -279,7 +294,7 @@ $('provider').addEventListener('change',()=>{selectHint();renderMessages()});
     const [cfg,s]=await Promise.all([call('/api/config'),call('/api/state')]);providers=cfg.providers;state=s;setCatalogStatus('public',true);setCatalogStatus('youtube',cfg.youtube_enabled);setCatalogStatus('discord',cfg.discord_enabled);$('youtube-live').disabled=!cfg.youtube_enabled;$('discord-live').disabled=!cfg.discord_enabled;$('provider').replaceChildren();
     for(const p of providers){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.label+(p.enabled===false?' (sin configurar)':'');opt.disabled=p.enabled===false;$('provider').append(opt)}
     if(state.provider&&providers.some(p=>p.id===state.provider&&p.enabled!==false))$('provider').value=state.provider;
-    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('task-period').disabled=false;taskSearch.disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
+    selectHint();renderMessages();renderTasks();$('task-filter').disabled=false;$('task-period').disabled=false;$('task-order').disabled=false;taskSearch.disabled=false;$('add').disabled=false;$('provider').disabled=false;$('send').disabled=false;
   }catch(e){inform('chat-status',e.message,true)}
 })();
 
