@@ -182,6 +182,21 @@ La consulta admite de 2 a 100 caracteres. Cada respuesta se acota a 64 KiB,
 con un timeout de 5 segundos de socket y sin seguir redirecciones.
 [Referencia oficial de MediaWiki Search pages](https://www.mediawiki.org/wiki/API:REST_API/Reference#Search_pages).
 
+**Redes con proxy:** estas dos lecturas usan conexión directa por defecto.
+Si administras el servidor y la red requiere su proxy HTTPS de confianza,
+ejecuta `SUPERDOT_PUBLIC_SYSTEM_PROXY=1 python server.py`. Se usa el proxy
+ya configurado en el entorno del proceso y solo para el lector de README
+y las búsquedas de Wikipedia/Wikivoyage. Ese proxy puede ver las consultas o
+los repositorios públicos que envíes. No cambia el navegador aislado, las
+cuentas ni los modelos; no sigue redirecciones ni desactiva la verificación
+HTTPS. No pegues credenciales en la interfaz.
+
+La comprobación en vivo es opcional: `python tests/smoke_public_live.py`
+usa únicamente consultas públicas fijas, sin transmitir conversaciones ni
+credenciales de la aplicación. En una red que requiera su proxy, aplica el
+mismo ajuste al comando. Las pruebas habituales siguen usando datos ficticios.
+
+
 El catálogo también incluye **GitHub público**, una ficha estática v1 revisada
 el 17 de diciembre de 2026. Contiene los métodos y la evidencia oficial para
 [leer metadatos públicos](https://docs.github.com/en/rest/repos/repos#get-a-repository)

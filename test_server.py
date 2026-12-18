@@ -1,4 +1,6 @@
 import json
+import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -8,7 +10,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from server import GITHUB_TOOL, create_server, infer, inspect_github, providers
@@ -882,6 +884,41 @@ class AppTests(unittest.TestCase):
             self.assertEqual(calls[-1][0], "/viaje/w/rest.php/v1/search/page")
             self.assertEqual(len(calls), 6)
             self.assertFalse(self.state.exists())
+
+    def test_public_read_proxy_is_admin_opt_in_and_keeps_error_types(self):
+        with patch("server.ProxyHandler") as handler, patch("server.build_opener"):
+            from server import public_read_opener
+            public_read_opener()
+            self.assertEqual(handler.call_args.args, ({},))
+            public_read_opener(True)
+            self.assertEqual(handler.call_args.args, (None,))
+
+        default = self.app
+        enabled = self.serve(create_server(0, self.state, {"SUPERDOT_PUBLIC_SYSTEM_PROXY": "1"}))
+        dns = URLError(socket.gaierror(-3, "detalle privado"))
+        tls = URLError(ssl.SSLCertVerificationError("detalle privado"))
+        with patch("server.public_read_opener") as opener:
+            client = opener.return_value
+            for instance, configured in ((default, False), (enabled, True)):
+                headers = {"Origin": f"http://127.0.0.1:{instance.server_port}"}
+                for route, payload in (("/api/tools/github-readme", {"repository": "Example/Repo"}),
+                                       ("/api/tools/public-search", {"source": "wikipedia", "query": "café"})):
+                    for error, expected in ((dns, "resolver el dominio"), (tls, "certificado HTTPS"),
+                                            (TimeoutError(), "no respondió a tiempo")):
+                        client.open.side_effect = error
+                        status, body = self.api(route, payload, headers, app=instance)
+                        self.assertEqual(status, 502)
+                        self.assertIn(expected, body["error"])
+                        self.assertNotIn("detalle privado", body["error"])
+                        self.assertEqual(opener.call_args.args, (configured,))
+                    request = client.open.call_args.args[0]
+                    self.assertIsNone(request.get_header("Authorization"))
+                    self.assertIsNone(request.get_header("Cookie"))
+                before = opener.call_count
+                self.assertEqual(self.api("/api/tools/public-search", {"source": "demo", "query": "jardín"},
+                                          headers, app=instance)[0], 200)
+                self.assertEqual(opener.call_count, before)
+        self.assertFalse(self.state.exists())
 
     def test_github_study_uses_exact_evidence_and_cannot_borrow_demo_scope(self):
         root = "/api/connector-drafts"
