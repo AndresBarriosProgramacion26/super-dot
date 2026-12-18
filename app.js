@@ -10,6 +10,59 @@ function inform(id,value,error=false){const el=$(id);el.textContent=value;el.tog
 const historySearch=$('history-search'), historyClear=$('history-clear');
 let renderedHistoryProvider=null;
 const searchText=value=>value.normalize('NFC').toLocaleLowerCase('es-CO');
+const memoryRoute='/api/memory-notes', memorySearch=$('memory-search');
+let memoryNotes=null, memoryBusy=false;
+function renderMemoryNotes(){
+  if(memoryNotes===null)return;
+  const query=searchText(memorySearch.value.trim());
+  const matching=memoryNotes.filter(note=>searchText(note.title).includes(query)||searchText(note.text).includes(query));
+  inform('memory-results',matching.length?'Notas: '+matching.length:query?'No hay notas que coincidan.':'No hay notas guardadas.');
+  $('memory-list').replaceChildren(...matching.map(note=>{
+    const row=document.createElement('li'), heading=document.createElement('strong');
+    const body=document.createElement('p'), remove=document.createElement('button');
+    heading.textContent=note.title;
+    body.textContent=note.text;
+    remove.type='button';
+    remove.textContent='Eliminar';
+    remove.setAttribute('aria-label','Eliminar nota '+note.title);
+    remove.onclick=()=>requestMemoryNotes(memoryRoute+'/delete',{id:note.id},'Nota eliminada.',memorySearch);
+    row.append(heading,body,remove);
+    return row;
+  }));
+}
+async function requestMemoryNotes(path,body,message='',focus=null){
+  if(memoryBusy)return false;
+  memoryBusy=true;
+  $('memory-save').disabled=true;
+  try{
+    const {notes}=await call(path,body);
+    memoryNotes=notes;
+    const restoreFocus=focus&&$('memory-list').contains(document.activeElement);
+    renderMemoryNotes();
+    if(restoreFocus)focus.focus();
+    inform('memory-status',message);
+    return true;
+  }catch(error){
+    inform('memory-status',error.message,true);
+    return false;
+  }finally{
+    memoryBusy=false;
+    $('memory-save').disabled=memoryNotes===null;
+  }
+}
+$('memory-panel').addEventListener('toggle',event=>{
+  if(event.currentTarget.open)requestMemoryNotes(memoryRoute);
+});
+memorySearch.addEventListener('input',renderMemoryNotes);
+$('memory-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const title=$('memory-title'), body=$('memory-text');
+  const draft={title:title.value,text:body.value};
+  if(await requestMemoryNotes(memoryRoute,draft,'Nota guardada.')){
+    if(title.value===draft.title)title.value='';
+    if(body.value===draft.text)body.value='';
+  }
+});
 function renderMessages(){
   const provider=$('provider').value, log=$('messages');
   if(provider!==renderedHistoryProvider){

@@ -97,3 +97,6 @@
 #skill-preview{margin-top:16px}
 #skill-preview summary{cursor:pointer}
 #skill-preview-body{white-space:pre-wrap;overflow-wrap:anywhere}
+
+#memory-list li{margin-block:12px;overflow-wrap:anywhere}
+#memory-list p{white-space:pre-wrap}

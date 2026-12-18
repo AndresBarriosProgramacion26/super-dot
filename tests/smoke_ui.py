@@ -668,6 +668,38 @@ def check_skill_preview(browser, url, state_path, watch_page):
         page.close()
 
 
+def check_memory_notes(browser, url, watch_page, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    watch_page(page)
+    try:
+        page.goto(url)
+        panel = page.locator("#memory-panel summary")
+        panel.press("Enter")
+        page.get_by_label("Título de la nota").fill("Ensayo de memoria")
+        page.get_by_role("region", name="Memoria local").get_by_label("Contenido de la nota").fill("<b>Contenido ficticio</b>")
+        save = page.get_by_role("button", name="Guardar nota")
+        expect(save).to_be_enabled()
+        save.press("Enter")
+        notes = page.locator("#memory-list")
+        expect(notes.get_by_text("<b>Contenido ficticio</b>", exact=True)).to_be_visible()
+        expect(notes.locator("b")).to_have_count(0)
+        page.reload()
+        panel.press("Enter")
+        expect(notes.get_by_text("Ensayo de memoria")).to_be_visible()
+        search = page.get_by_label("Buscar notas")
+        search.fill("inexistente")
+        expect(notes.locator("li")).to_have_count(0)
+        search.fill("FICTICIO")
+        expect(notes.locator("li")).to_have_count(1)
+        page.get_by_role("button", name="Eliminar nota Ensayo de memoria").press("Enter")
+        expect(notes.locator("li")).to_have_count(0)
+        expect(search).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        print(f"Memory notes: keyboard, literal text, reload, search and delete at {width}px")
+    finally:
+        page.close()
+
+
 def check_tools(browser, url, calls, watch_page):
     for width in (390, 1280):
         page = browser.new_page(viewport={"width": width, "height": 844})
@@ -1357,6 +1389,8 @@ def main():
 
                 check_restore(browser, url, state_path, watch_page)
                 check_skill_preview(browser, url, state_path, watch_page)
+                for width in (390, 1280):
+                    check_memory_notes(browser, url, watch_page, width)
                 check_tools(browser, url, tool_calls, watch_page)
                 check_task_conflict(browser, url, state_path, watch_page)
                 check_public_search(browser, url, watch_page)

@@ -124,6 +124,10 @@ def reminder_receipts(job):
 
 
 RESTORE_REQUEST_LIMIT = 16 * 1024 * 1024 + 1024
+MEMORY_NOTES_ROUTE = "/api/memory-notes"
+MEMORY_NOTE_MUTATIONS = {MEMORY_NOTES_ROUTE, MEMORY_NOTES_ROUTE + "/delete"}
+MEMORY_NOTE_LIMIT = 100
+
 RESTORE_ROUTES = {"/api/restore/preview", "/api/restore/apply"}
 
 
@@ -725,6 +729,7 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
     github_account = GitHubAccount(env.get("SUPERDOT_GITHUB_APP_CLIENT_ID", "").strip(),
                                    account_clock or time.monotonic)
     state_path = Path(state_path or env.get("SUPERDOT_STATE_PATH", Path(__file__).with_name("superdot-data") / "state.json"))
+    notes_path = state_path.with_name(state_path.name + ".notes.json")
     public = Path(public or Path(__file__).parent)
     lock = threading.Lock()
     chat_lock = threading.Lock()
@@ -737,19 +742,47 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
         except FileNotFoundError:
             return {"provider": "demo", "messages": [], "tasks": []}
 
-    def save(data):
-        state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    def save(data, destination=state_path):
+        destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temp = None
         try:
-            with tempfile.NamedTemporaryFile(dir=state_path.parent, mode="w", encoding="utf-8", delete=False) as f:
+            with tempfile.NamedTemporaryFile(dir=destination.parent, mode="w", encoding="utf-8", delete=False) as f:
                 temp = Path(f.name)
                 json.dump(data, f, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(temp, state_path)
+            os.replace(temp, destination)
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
+
+    def load_notes():
+        try:
+            with notes_path.open("rb") as source:
+                raw = source.read(1024 * 1024 + 1)
+        except FileNotFoundError:
+            return []
+        if len(raw) > 1024 * 1024:
+            raise ValueError("El archivo de notas supera el límite.")
+        notes = json.loads(raw.decode("utf-8"))
+        if not isinstance(notes, list) or len(notes) > MEMORY_NOTE_LIMIT:
+            raise ValueError("Archivo de notas inválido.")
+        ids = set()
+        for note in notes:
+            if (not isinstance(note, dict) or set(note) != {"id", "title", "text"}
+                    or not isinstance(note["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", note["id"])
+                    or note["id"] in ids):
+                raise ValueError("Archivo de notas inválido.")
+            validate_note_text(note["title"], 120)
+            validate_note_text(note["text"], 2000)
+            ids.add(note["id"])
+        return notes
+
+    def validate_note_text(value, limit):
+        if not isinstance(value, str) or not value.strip() or len(value) > limit:
+            raise ValueError(f"Usa entre 1 y {limit} caracteres.")
+        value.encode("utf-8")
+        return value.strip()
 
     browser_demo = BrowserDemo(env.get("SUPERDOT_BROWSER_DEMO") == "1",
                                env.get("SUPERDOT_DEMO_CHROMIUM") or None)
@@ -881,6 +914,16 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                 return self.output({"providers": providers(env), "youtube_enabled": youtube_enabled, "discord_enabled": discord_enabled})
             if path == "/api/export" and self.headers.get("Sec-Fetch-Site") not in {None, "same-origin", "none"}:
                 return self.output({"error": "Abre Super Dot para descargar la copia local."}, 403)
+            if path == MEMORY_NOTES_ROUTE:
+                if (self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
+                        or self.headers.get("Origin") not in {None, "http://" + self.headers["Host"]}):
+                    return self.output({"error": "Abre las notas desde Super Dot local."}, 403)
+                try:
+                    with lock:
+                        notes = load_notes()
+                except (OSError, ValueError, RecursionError):
+                    return self.output({"error": "No se pudieron leer las notas locales."}, 500)
+                return self.output({"notes": notes})
             if path in {"/api/state", "/api/export"}:
                 try:
                     with lock:
@@ -904,12 +947,12 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
             if not self.authorize():
                 return
             route = urlsplit(self.path).path
-            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | BROWSER_DEMO_ROUTES | {PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}) and (
+            if route in (GITHUB_DEVICE_ROUTES | GITHUB_READ_ROUTES | CONNECTOR_DRAFT_ROUTES | BROWSER_DEMO_ROUTES | MEMORY_NOTE_MUTATIONS | {PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE}) and (
                 self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
             ):
                 return self.output({"error": "La acción requiere el origen local de Super Dot."}, 403)
-            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", *reminder_routes, *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE, *BROWSER_DEMO_ROUTES}:
+            if route not in {"/api/chat", "/api/tasks", "/api/tasks/toggle", "/api/tasks/edit", *reminder_routes, *MEMORY_NOTE_MUTATIONS, *GUIDE_ROUTES, *RESTORE_ROUTES, *DEMO_WRITE_ROUTES, YOUTUBE_ROUTE, DISCORD_ROUTE, *GITHUB_DEVICE_ROUTES, *GITHUB_READ_ROUTES, *CONNECTOR_DRAFT_ROUTES, PUBLIC_README_ROUTE, PUBLIC_SEARCH_ROUTE, *BROWSER_DEMO_ROUTES}:
                 return self.output({"error": "No encontrado."}, 404)
             try:
                 if self.headers.get_content_type() != "application/json":
@@ -981,6 +1024,8 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     return self.demo_write(route, inp)
                 if route in GUIDE_ROUTES:
                     return self.tool_action(route, inp)
+                if route in MEMORY_NOTE_MUTATIONS:
+                    return self.memory_notes(route, inp)
                 if route in RESTORE_ROUTES:
                     return self.restore(route, inp)
                 if route == "/api/chat":
@@ -1250,6 +1295,30 @@ def create_server(port=8765, state_path=None, env=None, public=None, *, clock=No
                     draft["revision"] += 1
                 save(data)
             return self.output({"draft": draft})
+
+        def memory_notes(self, route, request):
+            with lock:
+                try:
+                    notes = load_notes()
+                except (OSError, ValueError, RecursionError):
+                    return self.output({"error": "No se pudieron leer las notas locales."}, 500)
+                if route == MEMORY_NOTES_ROUTE:
+                    if set(request) != {"title", "text"}:
+                        raise ValueError("Indica el título y el texto de la nota.")
+                    if len(notes) >= MEMORY_NOTE_LIMIT:
+                        raise ValueError("Ya hay 100 notas. Elimina una antes de guardar otra.")
+                    title = validate_note_text(request["title"], 120)
+                    body = validate_note_text(request["text"], 2000)
+                    notes.insert(0, {"id": uuid.uuid4().hex, "title": title, "text": body})
+                else:
+                    if set(request) != {"id"} or not isinstance(request["id"], str):
+                        raise ValueError("Indica qué nota quieres eliminar.")
+                    remaining = [note for note in notes if note["id"] != request["id"]]
+                    if len(remaining) == len(notes):
+                        return self.output({"error": "La nota ya no está disponible."}, 404)
+                    notes = remaining
+                save(notes, notes_path)
+            return self.output({"notes": notes})
 
         def restore(self, route, request):
             backup = validate_backup(request.get("backup"))
