@@ -2,7 +2,12 @@
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Super Dot · Asistente personal</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
 <body><header class="top"><div class="brand"><span class="orb" aria-hidden="true">✳</span><div><b>Super Dot</b><small>ESPACIO PERSONAL</small></div></div><span class="local">● Sesión local</span></header>
 <main><section class="intro"><div><p class="eyebrow">TU BANCO DE TRABAJO</p><h1>Un lugar para pensar<br>y <em>hacer.</em></h1><p>Elige una IA, retoma la conversación y guarda lo que no quieres olvidar.</p></div><div class="intro-art" aria-hidden="true"><span></span><span></span><span>✳</span></div></section>
-<div class="layout"><section class="card chat"><div class="cardhead"><div><p class="eyebrow">01 / ASISTENTE</p><h2>Conversación</h2></div><label class="provider">Motor<select id="provider" disabled><option>Cargando…</option></select></label></div>
+<nav class="section-nav" aria-label="Secciones de Super Dot">
+  <a href="#conversation-heading">Conversación</a>
+  <a href="#tasks-heading">Pendientes</a>
+  <a href="#reminders-heading">Recordatorios</a>
+</nav>
+<div class="layout"><section class="card chat"><div class="cardhead"><div><p class="eyebrow">01 / ASISTENTE</p><h2 id="conversation-heading" class="section-target" tabindex="-1">Conversación</h2></div><label class="provider">Motor<select id="provider" disabled><option>Cargando…</option></select></label></div>
 <p class="hint" id="provider-info"></p>
 <div class="history-search">
   <label for="history-search">Buscar en esta conversación</label>
@@ -14,7 +19,7 @@
 </div>
 <div id="messages" class="messages" aria-label="Conversación" role="log" aria-live="polite"></div>
 <form id="chat" class="chat-form"><label for="message" class="sr">Mensaje</label><textarea id="message" rows="2" maxlength="2000" placeholder="¿Qué quieres resolver hoy?" required></textarea><button id="send" disabled>Enviar <span aria-hidden="true">↑</span></button></form><p id="chat-status" class="status" role="status"></p></section>
-<section class="card tasks"><div class="cardhead"><div><p class="eyebrow">02 / SEGUIMIENTO</p><h2>Mis pendientes</h2></div><span id="count" class="pill">0 abiertas</span></div>
+<section class="card tasks"><div class="cardhead"><div><p class="eyebrow">02 / SEGUIMIENTO</p><h2 id="tasks-heading" class="section-target" tabindex="-1">Mis pendientes</h2></div><span id="count" class="pill">0 abiertas</span></div>
 <form id="tasks"><label for="title">Nuevo pendiente</label><input id="title" maxlength="120" placeholder="Ej. Probar la demo en Kali" required><label for="due">Fecha y hora (opcional)</label><input id="due" type="datetime-local"><button id="add" disabled>Añadir pendiente</button></form><p class="status" id="task-status" role="status"></p><label for="task-filter">Estado de los pendientes</label>
 <select id="task-filter" disabled><option value="all">Todos</option><option value="open">Abiertos</option><option value="done">Completados</option></select>
 <label for="task-period">Periodo de los pendientes</label>
@@ -51,7 +56,7 @@
   </form>
 </dialog>
 <section class="card" aria-labelledby="reminders-heading">
-  <h2 id="reminders-heading">Recordatorios locales</h2>
+  <h2 id="reminders-heading" class="section-target" tabindex="-1">Recordatorios locales</h2>
   <p id="reminder-help">Super Dot los registra aunque cierres la pestaña, mientras el servidor siga encendido. Si está apagado, al volver se registra como máximo un aviso pendiente por recordatorio y se salta al próximo vencimiento futuro. Puedes pausar una serie y reanudarla desde el próximo aviso futuro. Los avisos omitidos no se recuperan. No envía correo ni avisos del sistema.</p>
   <form id="reminder-form" aria-describedby="reminder-help">
     <label>Qué quieres recordar<input id="reminder-title" maxlength="120" required></label>

@@ -97,3 +97,39 @@
 #skill-preview{margin-top:16px}
 #skill-preview summary{cursor:pointer}
 #skill-preview-body{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Native section links stay in the normal keyboard order. */
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 20px;
+}
+
+.section-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--mint);
+  background: var(--panel);
+  text-underline-offset: 3px;
+}
+
+.section-nav a:focus-visible,
+.section-target:focus {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+
+.section-target {
+  scroll-margin-block-start: 12px;
+}
+
+@media (forced-colors: active) {
+  .section-nav a { border-color: LinkText; }
+  .section-nav a:focus-visible,
+  .section-target:focus { outline-color: Highlight; }
+}
