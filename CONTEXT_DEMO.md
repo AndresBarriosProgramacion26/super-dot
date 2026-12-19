@@ -8,7 +8,9 @@ El identificador distingue intentos y carece de función de autenticación.
 El catálogo local determina las guías solicitadas y las permitidas para ese
 rol. El paquete revela únicamente IDs de guías con aprobación explícita en ese
 espacio y encabezados y resúmenes de notas aprobadas del mismo espacio. El
-orden sigue la configuración. Las exclusiones se informan por motivo y
+orden sigue la configuración. Si hay aprobaciones contradictorias para el
+mismo ID y espacio, ese recuerdo o guía se omite en cualquier orden.
+Las exclusiones se informan por motivo y
 cantidad, sin mostrar el contenido descartado. El tamaño máximo es de 4096
 bytes, con hasta cuatro guías y cuatro notas. Los fixtures son la única fuente
 de datos. La demo opera en memoria y carece de almacenamiento de sesiones,

@@ -15,7 +15,7 @@ class ContextDemoTests(unittest.TestCase):
         guides = [Guide("aula", "ok", True), Guide("aula", "ok", True), Guide("aula", "denegada", True),
                   Guide("aula", "privada", False), Guide("otra", "ajena", True)]
         notes = [Note("otra", "n", True, "OTRO ESPACIO", "Texto ajeno"),
-                 Note("aula", "n", False, "NOTA PRIVADA", "Texto privado"),
+                 Note("aula", "privada", False, "NOTA PRIVADA", "Texto privado"),
                  Note("aula", "n", True, "Encabezado", "Resumen"),
                  Note("aula", "n", True, "Duplicada", "No incluir")]
         result = prepare_context(task, guides, notes)
@@ -24,6 +24,24 @@ class ContextDemoTests(unittest.TestCase):
         self.assertEqual(result["excluded"], {"duplicate": 2, "not_allowed": 1, "unavailable": 2,
                                                "other_space": 1, "unapproved": 1})
         self.assertNotIn("denegada", render(result))
+
+    def test_conflicting_approval_in_same_space_withholds_data(self):
+        task = Task("aula", "probar", "qa", ("en-disputa", "permitida"),
+                    ("en-disputa", "permitida"))
+        guides = [Guide("aula", "en-disputa", True), Guide("aula", "en-disputa", False),
+                  Guide("aula", "permitida", True), Guide("otra", "permitida", False)]
+        notes = [Note("aula", "en-disputa", True, "Nota oculta", "Texto oculto"),
+                 Note("aula", "en-disputa", False, "No incluir", "Texto aparte"),
+                 Note("aula", "permitida", True, "Lectura permitida", "Resumen permitido"),
+                 Note("otra", "permitida", False, "Otro espacio", "Contenido externo")]
+        for guide_order, note_order in ((guides, notes), (guides[::-1], notes[::-1])):
+            result = prepare_context(task, guide_order, note_order)
+            self.assertEqual(result["guide_ids"], ["permitida"])
+            self.assertEqual(result["notes"],
+                             [{"title": "Lectura permitida", "summary": "Resumen permitido"}])
+            self.assertEqual(result["excluded"]["approval_conflict"], 2)
+            for text in ("en-disputa", "Texto oculto", "No incluir", "Contenido externo"):
+                self.assertNotIn(text, render(result))
 
     def test_attempts_and_inert_text(self):
         task = Task("aula", "probar", "qa", ("verificar",), ("verificar",))

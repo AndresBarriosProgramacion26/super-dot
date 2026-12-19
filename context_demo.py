@@ -49,6 +49,14 @@ def render(package):
     return json.dumps(package, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n"
 
 
+def _approval_conflicts(records, space):
+    approved, withheld = set(), set()
+    for record in records:
+        if record.space == space and valid_id(record.id):
+            (approved if record.approved is True else withheld).add(record.id)
+    return approved & withheld
+
+
 def prepare_context(task, guides, notes):
     """Los tres argumentos deben proceder de configuración local de confianza."""
     if (not all(valid_id(i) for i in (task.space, task.task, task.role))
@@ -58,7 +66,9 @@ def prepare_context(task, guides, notes):
         raise ValueError("Configuración fuera de los límites de la demo.")
 
     reasons = dict(other_space=0, unapproved=0, not_allowed=0, unavailable=0,
-                   duplicate=0, invalid_record=0, selection_limit=0)
+                   duplicate=0, invalid_record=0, selection_limit=0, approval_conflict=0)
+    guide_conflicts = _approval_conflicts(guides, task.space)
+    note_conflicts = _approval_conflicts(notes, task.space)
     approved_guides = {guide.id for guide in guides
                        if guide.space == task.space and guide.approved is True}
     seen = set()
@@ -68,6 +78,8 @@ def prepare_context(task, guides, notes):
             reasons["duplicate"] += 1
         elif guide_id not in task.allowed:
             reasons["not_allowed"] += 1
+        elif guide_id in guide_conflicts:
+            reasons["approval_conflict"] += 1
         elif guide_id not in approved_guides:
             reasons["unavailable"] += 1
         elif len(chosen_guides) >= MAX_SELECTED:
@@ -78,9 +90,14 @@ def prepare_context(task, guides, notes):
 
     chosen_notes = []
     seen.clear()
+    conflicts_counted = set()
     for note in notes:
         if note.space != task.space:
             reasons["other_space"] += 1
+        elif valid_id(note.id) and note.id in note_conflicts:
+            if note.id not in conflicts_counted:
+                reasons["approval_conflict"] += 1
+                conflicts_counted.add(note.id)
         elif note.approved is not True:
             reasons["unapproved"] += 1
         elif not valid_id(note.id) or not fits_text(note.title, 128) or not fits_text(note.summary, 384):
